@@ -1,0 +1,6 @@
+.git
+*.pouchbox
+deploy
+docs
+*.md
+demo.*

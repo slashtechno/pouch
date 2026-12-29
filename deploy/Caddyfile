@@ -1,0 +1,18 @@
+# Caddy in front of pouch. Every hostname goes to the pouch server, which
+# decides whether it is the server itself or an app in a box.
+
+{
+	# Before asking for a certificate, Caddy checks with pouch that the
+	# hostname really is one of its own. Without this, anyone could point
+	# a domain here and make Caddy request certificates endlessly.
+	on_demand_tls {
+		ask http://pouch:8080/tls-check
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy pouch:8080
+}

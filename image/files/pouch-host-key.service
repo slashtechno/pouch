@@ -1,0 +1,16 @@
+# Makes this box's SSH host key on its first start, so the SSH server can
+# come up. pouch then replaces it with a fresh one for every new, copied
+# or restored box (setUp in internal/server/boxes.go).
+# "ssh-keygen -A" creates whichever host keys are missing.
+
+[Unit]
+Description=Create this box's SSH host key
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

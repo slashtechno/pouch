@@ -1,0 +1,185 @@
+# Running a server
+
+Boxes on your own computer need none of this. A server is for boxes that
+stay up when your computer is off, web addresses for the apps in them, and
+sharing one machine with a few other people.
+
+## Setting up
+
+You need a Linux machine with `/dev/kvm` and Docker (a Raspberry Pi 5
+works), and a hostname, say `pouch.example.dev`, with DNS pointing both it
+and `*.pouch.example.dev` at the machine. Ports 80 and 443 have to be
+reachable from the internet, for the HTTPS certificates.
+
+On that machine:
+
+```sh
+git clone https://github.com/slashtechno/pouch
+cd pouch/deploy
+echo POUCH_URL=https://pouch.example.dev > .env
+docker compose up -d
+docker compose logs pouch
+```
+
+This runs pouch, and [Caddy](https://caddyserver.com) for HTTPS. The first
+start prints a link in the log, then builds the box image, which takes a
+few minutes, and prints the link again. Open it and choose a password. You
+are now the user `admin`.
+
+Then, on your own computer:
+
+```sh
+pouch login pouch.example.dev
+```
+
+It shows a short code and opens the server's page in your browser, where
+you approve the code. From then on every pouch command works on the
+server's boxes. The boxes on your computer are left alone, and you can
+switch back and forth:
+
+```sh
+pouch use local                 # the boxes on this computer
+pouch use pouch.example.dev     # the server again
+pouch ls --on local             # or just for one command
+```
+
+The choice is remembered across terminals. You can sign in to more than
+one server and switch between them the same way; setting `POUCH_ON` in a
+shell does what `--on` does for every command there. `pouch logout
+pouch.example.dev` signs this computer out of that server.
+
+### Behind a proxy you already run
+
+With Coolify, Traefik or a Cloudflare Tunnel, start only pouch (`docker
+compose up -d pouch`) and send every pouch hostname to its port 8080: put
+the container on your proxy's Docker network, or add `ports:
+["127.0.0.1:8080:8080"]` to the service. The proxy has to pass WebSockets
+through and keep the `Host` header.
+
+Cloudflare's free certificate covers `*.example.dev` but not
+`*.pouch.example.dev`. Adding `POUCH_APP_DOMAIN=example.dev` to `.env`
+puts apps at `shop.example.dev` instead. Cloudflare also limits the size
+of uploads and gives up on a request after about 100 seconds, so `pouch
+cp`, `backup` and `restore` of a big box may fail through it. Run those
+against an address that reaches the server directly, such as a tailnet
+one.
+
+## Apps
+
+```sh
+pouch expose shop 3000              # https://shop.pouch.example.dev, only for you
+pouch expose shop 3000 --public     # anyone can open it
+pouch expose shop 8080 --as api     # a second app, at shop-api.pouch.example.dev
+pouch apps
+pouch unexpose shop
+```
+
+An app is private unless you add `--public`: opening it takes you through
+the server's sign-in, and only you (and the server's admins) get in. Running `expose` again replaces
+the app, so repeat `--public` if you only mean to change the port.
+
+A private app is told who is visiting in the `X-Pouch-User` request
+header: you, or an admin of the server. It refuses requests sent by pages on other sites, so make it
+public if other sites need to call it.
+
+For a domain of your own, point it at the server in DNS and run `pouch
+expose blog 8000 --public --domain blog.example.com`. Only admins can do this.
+
+## Other people
+
+```sh
+pouch user add alice        # prints a link to send her
+pouch user ls
+pouch user rm alice
+```
+
+Alice gets her own boxes and apps. She can have five boxes, or whatever
+`POUCH_MAX_BOXES` says; admins have no limit. `--admin` makes someone an
+admin, who can also manage users and do anything with anyone's boxes,
+including connecting to them and opening their private apps.
+
+Removing a user never deletes anything by itself: `pouch user rm` refuses
+while she still has boxes. Save any worth keeping with `pouch backup`,
+delete them with `pouch rm`, then remove her.
+
+Everyone can change their password on the server's page. The page also
+lists the computers they have signed in with `pouch login`; "Sign out"
+beside one takes away its access and its SSH key.
+
+`pouch user reset alice` is for a forgotten password, a lost laptop, or
+someone who should no longer get in. It signs her out of every browser and
+computer at once, closes the connections she has open into boxes, and her
+old password stops working. It prints a link
+where she chooses a new one; to keep her out, do not send it. Her boxes
+and apps stay as they are. If you are locked out yourself, run `docker
+compose exec pouch pouch server invite` on the server.
+
+## Signing in through your own identity provider
+
+If you run an OpenID Connect provider such as Pocket ID, Authentik or
+Keycloak, pouch can use it instead of passwords. Create a client there
+with the redirect address `https://pouch.example.dev/oidc/callback`, add
+these to `.env`, and run `docker compose up -d` again:
+
+```
+POUCH_OIDC_ISSUER=https://id.example.dev
+POUCH_OIDC_CLIENT_ID=...
+POUCH_OIDC_CLIENT_SECRET=...
+POUCH_ADMIN=your-username-there
+```
+
+The issuer is the address that has `/.well-known/openid-configuration`
+under it. Copy it exactly, including a slash at the end if the provider
+shows one, and put a value containing `$` or `#` in single quotes.
+
+The sign-in page then has one button, and passwords and invite links are
+switched off. You still decide who gets in: `pouch user add alice` lets the
+provider's `alice` use this server.
+
+People are matched by their username at the provider and nothing else, so
+it must be one they cannot change themselves (check this in Authentik and
+Keycloak), and it has to fit pouch's rule for names: `jane.doe` or an
+email address will not work. Removing someone at the provider stops new
+sign-ins, but the computers and browsers they already signed in keep
+working until you run `pouch user reset` or `pouch user rm`.
+
+On a server that already has users, they carry over by name: the provider's
+`alice` becomes pouch's `alice`, boxes and all. So give yourself the same
+username at the provider as you have in pouch (`POUCH_ADMIN=admin` if you
+never changed it), and check `pouch user ls` for names that should not
+carry over.
+
+## Settings, upgrades and backups
+
+Settings are lines in `deploy/.env`; `docker compose up -d` applies a
+change. `docker compose exec pouch pouch server run --help` lists them.
+The ones you are most likely to want are `POUCH_BOX_CPUS` and
+`POUCH_BOX_MEMORY_GB` (2 each, per box) and `POUCH_BOX_DISK_GB` (20).
+Memory and disk are ceilings: a box takes only what it uses. They apply to
+boxes made afterwards.
+
+To upgrade, `git pull` and `docker compose up -d --build`. For every box
+this is a restart: apps and commands kept with `box keep` come back by
+themselves within a minute or so, and anything else that was running in a
+terminal there is gone.
+
+Everything worth keeping is in the `pouch_pouch-data` volume: the
+database, the server's key to every box, and the boxes' disks. Keep a copy
+as safe as the server itself. To make one, stop the server, copy the
+volume and start it again:
+
+```sh
+docker compose stop
+docker run --rm -v pouch_pouch-data:/data -v "$PWD":/out debian:13-slim \
+  tar -C /data -cSf /out/pouch-data.tar .
+docker compose start
+```
+
+`pouch backup` saves a single box without stopping the server.
+
+On a Raspberry Pi, `pouch cp` takes minutes rather than seconds, because
+its usual filesystem (ext4) copies the whole disk.
+
+Without Docker, the server is `pouch server run` with the same settings in
+its environment, plus `POUCH_ADDR` for the address to listen on. That is
+also how to run one on an Apple Silicon Mac.

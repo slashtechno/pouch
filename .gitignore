@@ -1,0 +1,5 @@
+/pouch
+*.pouchbox
+*.pouchbox.part
+.DS_Store
+deploy/.env

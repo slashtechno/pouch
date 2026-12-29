@@ -1,0 +1,49 @@
+# pouch on its own: the server plus Caddy for HTTPS.
+#
+#   cd deploy
+#   echo POUCH_URL=https://pouch.example.dev > .env
+#   docker compose up -d
+#   docker compose logs pouch        # the first start prints an invite link
+#
+# DNS: point pouch.example.dev and *.pouch.example.dev at this machine.
+# Caddy gets a certificate for each hostname the first time it is visited,
+# including custom domains added with "pouch expose --domain".
+
+# Names the volumes pouch_pouch-data and pouch_caddy-data, whatever folder
+# this file is in.
+name: pouch
+
+services:
+  pouch:
+    build: ..
+    restart: unless-stopped
+    # Every setting goes in the file .env beside this one, a line each.
+    # "pouch server run --help" lists them.
+    env_file: .env
+    # The container decides these two itself, whatever .env says.
+    environment:
+      POUCH_DATA: /data
+      POUCH_ADDR: 0.0.0.0:8080
+    # Cleans up after finished helper programs of the virtual machines.
+    init: true
+    devices:
+      - /dev/kvm # boxes are virtual machines
+    volumes:
+      - pouch-data:/data
+    # Time for boxes to shut down cleanly before the container is killed.
+    stop_grace_period: 5m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  pouch-data:
+  caddy-data:

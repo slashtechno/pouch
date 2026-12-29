@@ -1,0 +1,141 @@
+{{/*
+Every page pouch shows in a browser. web.go fills them in.
+
+There is no styling here on purpose. The look comes from Water.css
+(water.css in this folder, https://watercss.kognise.dev, MIT licence),
+which styles plain HTML elements, so pages need no classes.
+*/}}
+
+{{define "top"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · pouch</title>
+<link rel="stylesheet" href="/water.css">
+</head>
+<body>
+{{end}}
+
+{{define "home"}}{{template "top" .}}
+<form method="post" action="/logout">
+  <p>Signed in to pouch as <strong>{{.User.Name}}</strong>. <button>Sign out</button></p>
+</form>
+
+{{if .Notice}}<p><strong>{{.Notice}}</strong></p>{{end}}
+{{if .Problem}}<p><strong>{{.Problem}}</strong></p>{{end}}
+
+<h1>Your boxes</h1>
+{{if .Boxes}}
+<table>
+  <thead><tr><th>Box</th><th>Status</th><th>Apps</th></tr></thead>
+  <tbody>
+  {{range .Boxes}}
+  <tr>
+    <td><strong>{{.Name}}</strong>{{if ne .Owner $.User.Name}} <small>({{.Owner}})</small>{{end}}</td>
+    <td>{{.Status}}</td>
+    <td>{{range .Apps}}<a href="{{.URL}}">{{.Hostname}}</a> <small>{{.Visibility}}</small><br>{{else}}<small>none</small>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p>No boxes yet.</p>
+{{end}}
+
+<h2>Use pouch from a terminal</h2>
+<p>Boxes are made and used with the <code>pouch</code> command. On a computer that has it installed, run:</p>
+<pre><code>pouch login {{.ServerURL}}
+pouch new shop
+pouch ssh shop</code></pre>
+
+<h2>Computers signed in as you</h2>
+{{if .Computers}}
+<table>
+  <tbody>
+  {{range .Computers}}
+  <tr>
+    <td>{{.Label}}</td>
+    <td><small>since {{.Created.Format "2 January 2006"}}</small></td>
+    <td><form method="post" action="/computers/{{.ID}}/signout"><button>Sign out</button></form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p>None yet. <code>pouch login</code> adds one.</p>
+{{end}}
+
+{{if not .Provider}}
+<h2>Change your password</h2>
+<form method="post" action="/password">
+  <label for="current">Current password</label>
+  <input id="current" name="current" type="password" autocomplete="current-password" required>
+  <label for="new">New password, at least 8 characters</label>
+  <input id="new" name="new" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+  <button>Change password</button>
+</form>
+{{end}}
+</body></html>
+{{end}}
+
+{{define "signin"}}{{template "top" .}}
+<h1>Sign in to pouch</h1>
+{{if .Wanted}}<p>Sign in to open <strong>{{.Wanted}}</strong>.</p>{{end}}
+{{if .Provider}}
+<form method="get" action="/oidc/start"><button>Sign in with {{.Provider}}</button></form>
+</body></html>
+{{else}}
+{{if .Problem}}<p><strong>{{.Problem}}</strong></p>{{end}}
+<form method="post" action="/login">
+  <label for="name">Username</label>
+  <input id="name" name="name" value="{{.Name}}" autocomplete="username" autocapitalize="none" required autofocus>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button>Sign in</button>
+</form>
+<p><small>Forgotten your password, or new here? Ask whoever runs this server for an invite link. If that is you, run <code>pouch server invite</code> on the server.</small></p>
+</body></html>
+{{end}}
+{{end}}
+
+{{define "invite"}}{{template "top" .}}
+<h1>Choose a password</h1>
+<p>Your username is <strong>{{.Name}}</strong>. This password signs you in to pouch.</p>
+{{if .Problem}}<p><strong>{{.Problem}}</strong></p>{{end}}
+<form method="post" action="/invite">
+  <input type="hidden" name="code" value="{{.Code}}">
+  <label for="password">Password, at least 8 characters</label>
+  <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required autofocus>
+  <button>Save and sign in</button>
+</form>
+</body></html>
+{{end}}
+
+{{define "activate"}}{{template "top" .}}
+<h1>Sign in a computer</h1>
+{{if .Problem}}<p><strong>{{.Problem}}</strong></p>{{end}}
+{{if .Code}}
+<p>A computer calling itself “{{.Computer}}” is asking to use pouch as <strong>{{.User.Name}}</strong>. Check that its terminal shows this code:</p>
+<h2><code>{{.Code}}</code></h2>
+<form method="post" action="/activate">
+  <input type="hidden" name="code" value="{{.Code}}">
+  <button>Yes, sign it in</button>
+</form>
+<p><small>If you did not just run <code>pouch login</code> yourself, close this page.</small></p>
+{{else}}
+<p>Type the code that <code>pouch login</code> is showing.</p>
+<form method="get" action="/activate">
+  <label for="code">Code</label>
+  <input id="code" name="code" placeholder="BCDF-GHJK" autocapitalize="characters" autocomplete="off" required autofocus>
+  <button>Continue</button>
+</form>
+{{end}}
+</body></html>
+{{end}}
+
+{{define "message"}}{{template "top" .}}
+<h1>{{.Title}}</h1>
+<p>{{.Text}}</p>
+</body></html>
+{{end}}

@@ -1,0 +1,412 @@
+package server
+
+// The life of a box: made, set up, started, stopped, copied, backed up and
+// removed. The API operations in api_boxes.go and streams.go call into
+// this file.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/slashtechno/pouch/internal/api"
+	"github.com/slashtechno/pouch/internal/store"
+	"github.com/slashtechno/pouch/internal/vm"
+)
+
+func (s *Server) spec(b store.Box) vm.Spec {
+	return vm.Spec{
+		Name:     b.Name,
+		SSHPort:  s.sshPort(b),
+		CPUs:     s.cfg.BoxCPUs,
+		MemoryMB: s.cfg.BoxMemoryGB * 1024,
+		DiskGB:   s.cfg.BoxDiskGB,
+	}
+}
+
+// sshPort is where the box's SSH server is reachable on this machine.
+func (s *Server) sshPort(b store.Box) int { return s.cfg.SSHPortBase + int(b.ID) }
+
+// sshAddress is where the server reaches a box's SSH server.
+func (s *Server) sshAddress(b store.Box) string {
+	return fmt.Sprintf("127.0.0.1:%d", s.sshPort(b))
+}
+
+// checkNewBoxName says whether a new box may have this name.
+func (s *Server) checkNewBoxName(name string) error {
+	if err := checkName("box names", name); err != nil {
+		return err
+	}
+	// Besides pouch's own machines, this keeps a box from getting an
+	// address like pouch-login.example.dev that looks like the server's.
+	if strings.HasPrefix(name, "pouch") {
+		return refuse(http.StatusUnprocessableEntity, "names starting with pouch are reserved")
+	}
+	if _, err := s.store.BoxByName(name); err == nil {
+		return refuse(http.StatusConflict, "the name %s is taken; choose another", name)
+	}
+	// A box's name is also its web address, which the owner of a box named
+	// "shop" may already be using as "shop-api".
+	if _, err := s.store.AppByHostname(name + "." + s.cfg.AppDomain); err == nil {
+		return refuse(http.StatusConflict, "the name %s is taken; choose another", name)
+	}
+	return nil
+}
+
+// addBox records a new box, has createVM build its machine, and sets it
+// up. It is the shared path for new, copied and restored boxes. Its
+// callers hold the owner's lock (see lockOwner).
+func (s *Server) addBox(ctx context.Context, owner store.User, name string, createVM func(vm.Spec) error) (store.Box, error) {
+	// A lock is a file named after the box, so the name has to be a
+	// proper one before it gets near lock.
+	if err := checkName("box names", name); err != nil {
+		return store.Box{}, err
+	}
+	unlock := s.lock(name)
+	defer unlock()
+
+	if err := s.checkNewBoxName(name); err != nil {
+		return store.Box{}, err
+	}
+	if owner.Role != api.Admin {
+		owned, err := s.store.ListBoxes(owner.ID)
+		if err != nil {
+			return store.Box{}, err
+		}
+		if len(owned) >= s.cfg.MaxBoxes {
+			return store.Box{}, refuse(http.StatusForbidden, "you already have %d boxes, which is the limit on this server; delete one with: pouch rm <box>", len(owned))
+		}
+	}
+
+	b, err := s.store.CreateBox(name, owner.ID)
+	if err != nil {
+		return store.Box{}, err
+	}
+	err = createVM(s.spec(b))
+	if err == nil {
+		err = s.setUp(ctx, b)
+	}
+	if err != nil {
+		// Leave nothing half-made behind. The caller may have gone away,
+		// so the cleanup must not depend on their request.
+		cleanup := context.WithoutCancel(ctx)
+		s.vm.Remove(cleanup, name)
+		s.store.DeleteBox(b.ID)
+		return store.Box{}, fmt.Errorf("could not set up %s: %w", name, err)
+	}
+	return s.store.BoxByName(name)
+}
+
+// hostKeyFile is the public half of a box's SSH host key. The type in its
+// name matches the HostKey line in image/files/sshd.conf.
+const hostKeyFile = "/etc/ssh/ssh_host_ed25519_key.pub"
+
+// setUp waits for a freshly started box, records its host key and installs
+// the keys allowed to log in.
+func (s *Server) setUp(ctx context.Context, b store.Box) error {
+	if err := s.waitReady(ctx, b.Name); err != nil {
+		return err
+	}
+	// A copied or restored box arrives with the original's host key, and
+	// two boxes with one key could pass for each other. Every new box gets
+	// a new key here, so no caller can forget to ask for one.
+	_, err := s.vm.Exec(ctx, b.Name, "", "sh", "-c", "rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart ssh")
+	if err != nil {
+		return err
+	}
+	hostKey, err := s.vm.Exec(ctx, b.Name, "", "cat", hostKeyFile)
+	if err != nil {
+		return err
+	}
+	hostKey = strings.TrimSpace(hostKey)
+	if hostKey == "" {
+		return errors.New("the box did not report its SSH host key")
+	}
+	if err := s.store.SetBoxHostKey(b.ID, hostKey); err != nil {
+		return err
+	}
+	return s.syncKeys(ctx, b)
+}
+
+// waitReady returns once the box's SSH server is up and its identity
+// exists, which on a healthy box is a second or two after it starts.
+func (s *Server) waitReady(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		out, err := s.vm.Exec(ctx, name, "", "systemctl", "is-active", "ssh", "pouch-host-key")
+		if strings.TrimSpace(out) == "active\nactive" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the box %s started but its SSH server did not come up in time (last check: %q, %v)", name, strings.TrimSpace(out), err)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+// syncKeys writes the list of keys allowed to SSH into a box: its
+// owner's, every admin's, and the server's own key, which the server uses
+// to reach apps.
+func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
+	s.keysMu.Lock()
+	defer s.keysMu.Unlock()
+	keys, err := s.store.SSHKeysForBoxesOf(b.OwnerID)
+	if err != nil {
+		return err
+	}
+	keys = append(keys, s.sshPublicKey())
+	content := strings.Join(keys, "\n") + "\n"
+	_, err = s.vm.Exec(ctx, b.Name, content, "sh", "-c", "cat > /etc/pouch/authorized_keys && chmod 644 /etc/pouch/authorized_keys")
+	return err
+}
+
+func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
+	if s.cfg.Local {
+		// No server has been running to build the image ahead of time, so
+		// the first box waits for it here.
+		if err := s.buildImage(ctx); err != nil {
+			return store.Box{}, err
+		}
+	} else {
+		switch status := s.status(ctx); status.Image {
+		case api.ImageFailed:
+			return store.Box{}, refuse(http.StatusServiceUnavailable, "the server could not build its box image; whoever runs it will find the reason in its log (%s)", status.ImageError)
+		case api.ImageBuilding:
+			return store.Box{}, refuse(http.StatusServiceUnavailable, "the server is still building its box image, which takes a few minutes; try again shortly")
+		}
+	}
+	unlockOwner := s.lockOwner(owner)
+	defer unlockOwner()
+	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
+		return s.vm.Create(ctx, spec, s.imageTag)
+	})
+}
+
+// lockOwner makes one person's new, copied and restored boxes take turns,
+// so two requests at once cannot both slip under the limit on boxes. It
+// is always the first lock taken: two requests that took their locks in
+// different orders could each end up waiting for the other, for ever.
+func (s *Server) lockOwner(owner store.User) (unlock func()) {
+	// The dot keeps this apart from every box's lock: names have no dots.
+	return s.lock("owner." + owner.Name)
+}
+
+// lockBox takes a box's lock and reads the box again, because it may
+// have changed while this request waited its turn: stopped, or deleted,
+// or deleted and its name taken by a new box.
+func (s *Server) lockBox(b store.Box) (current store.Box, unlock func(), err error) {
+	unlock = s.lock(b.Name)
+	current, err = s.store.BoxByName(b.Name)
+	if err != nil || current.ID != b.ID {
+		unlock()
+		return store.Box{}, nil, refuse(http.StatusNotFound, "the box %s was deleted a moment ago", b.Name)
+	}
+	return current, unlock, nil
+}
+
+// copyBox makes a new box with the same disk as source. The source is
+// stopped for the moment the copy is taken, so the copy is consistent.
+func (s *Server) copyBox(ctx context.Context, owner store.User, source store.Box, name string) (store.Box, error) {
+	// Checked before anything is locked or stopped. Copying a box onto its
+	// own name would otherwise wait for ever on the lock taken just below.
+	if err := s.checkNewBoxName(name); err != nil {
+		return store.Box{}, err
+	}
+	unlockOwner := s.lockOwner(owner)
+	defer unlockOwner()
+	source, unlockSource, err := s.lockBox(source)
+	if err != nil {
+		return store.Box{}, err
+	}
+	defer unlockSource()
+	resume, err := s.pause(ctx, source)
+	if err != nil {
+		return store.Box{}, err
+	}
+	defer resume()
+	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
+		return s.vm.Copy(ctx, source.Name, spec)
+	})
+}
+
+// backupBox writes a box's disk to an archive file.
+func (s *Server) backupBox(ctx context.Context, b store.Box, path string) error {
+	b, unlock, err := s.lockBox(b)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	resume, err := s.pause(ctx, b)
+	if err != nil {
+		return err
+	}
+	defer resume()
+	return s.vm.Export(ctx, b.Name, path)
+}
+
+func (s *Server) restoreBox(ctx context.Context, owner store.User, name, path string) (store.Box, error) {
+	unlockOwner := s.lockOwner(owner)
+	defer unlockOwner()
+	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
+		return s.vm.Import(ctx, path, spec)
+	})
+}
+
+// pause stops a running box and returns the function that starts it
+// again. For a box that was not running, both do nothing.
+func (s *Server) pause(ctx context.Context, b store.Box) (resume func(), err error) {
+	running, err := s.vm.Running(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !running[b.Name] {
+		return func() {}, nil
+	}
+	if err := s.stopBox(ctx, b); err != nil {
+		return nil, err
+	}
+	return func() {
+		// Start it again even if the request that paused it has ended.
+		if err := s.startBox(context.WithoutCancel(ctx), b); err != nil {
+			log.Printf("could not start %s again: %v", b.Name, err)
+		}
+	}, nil
+}
+
+func (s *Server) startBox(ctx context.Context, b store.Box) error {
+	// A box started now would be killed with the server, uncleanly.
+	if s.stopping.Load() {
+		return refuse(http.StatusServiceUnavailable, "the server is shutting down")
+	}
+	if err := s.vm.Start(ctx, b.Name); err != nil {
+		return err
+	}
+	if err := s.waitReady(ctx, b.Name); err != nil {
+		return err
+	}
+	return s.syncKeys(ctx, b)
+}
+
+func (s *Server) stopBox(ctx context.Context, b store.Box) error {
+	s.dropSSHClient(b.ID)
+	return s.vm.Stop(ctx, b.Name)
+}
+
+func (s *Server) deleteBox(ctx context.Context, b store.Box) error {
+	b, unlock, err := s.lockBox(b)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s.dropSSHClient(b.ID)
+	running, err := s.vm.Running(ctx)
+	if err != nil {
+		return err
+	}
+	if _, exists := running[b.Name]; exists {
+		if err := s.vm.Remove(ctx, b.Name); err != nil {
+			return err
+		}
+	}
+	return s.store.DeleteBox(b.ID)
+}
+
+// setRunning carries out api.Start, api.Stop or api.Restart and remembers
+// whether the box should be running, so a stopped box stays stopped when
+// the server restarts.
+func (s *Server) setRunning(ctx context.Context, b store.Box, action string) error {
+	want := action != api.Stop
+	restart := action == api.Restart
+
+	b, unlock, err := s.lockBox(b)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	running, err := s.vm.Running(ctx)
+	if err != nil {
+		return err
+	}
+	isRunning, exists := running[b.Name]
+	if !exists && want {
+		return refuse(http.StatusConflict, "the disk of the box %s is gone, so it cannot start; delete what is left with: pouch rm %s", b.Name, b.Name)
+	}
+	if err := s.store.SetBoxWantRunning(b.ID, want); err != nil {
+		return err
+	}
+	if isRunning && (!want || restart) {
+		if err := s.stopBox(ctx, b); err != nil {
+			return err
+		}
+		isRunning = false
+	}
+	if want && !isRunning {
+		return s.startBox(ctx, b)
+	}
+	return nil
+}
+
+// wake is for a visitor to an app whose box does not answer. It starts
+// the box if it should be running, for example after a crash, and reports
+// whether it had to. A box that was stopped on purpose stays stopped:
+// only someone connecting to it over SSH starts it again (see
+// dialSSHPort).
+func (s *Server) wake(ctx context.Context, b store.Box) (started bool, err error) {
+	b, unlock, err := s.lockBox(b)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if !b.WantRunning {
+		return false, refuse(http.StatusConflict, "the box %s is stopped", b.Name)
+	}
+	running, err := s.vm.Running(ctx)
+	if err != nil {
+		return false, err
+	}
+	if running[b.Name] {
+		return false, nil
+	}
+	s.dropSSHClient(b.ID)
+	return true, s.startBox(ctx, b)
+}
+
+// signedOut finishes taking away access that a user has just lost with
+// a sign-out, a reset or their removal: it closes the SSH connections
+// they have open and takes their computers' keys out of boxes. It carries
+// on even if the request that caused it ends first.
+func (s *Server) signedOut(ctx context.Context, u store.User) {
+	s.closeTunnels(u.ID)
+	s.syncUserKeys(context.WithoutCancel(ctx), u)
+}
+
+// syncUserKeys refreshes the allowed keys in every running box a user's
+// keys are in, after those keys change: one added, or some removed with a
+// sign-out or a reset.
+func (s *Server) syncUserKeys(ctx context.Context, u store.User) {
+	// An admin's keys are in everyone's boxes, so all of them change.
+	boxes, err := s.store.ListBoxes(scope(u))
+	if err != nil {
+		log.Printf("could not update SSH keys for %s: %v", u.Name, err)
+		return
+	}
+	running, err := s.vm.Running(ctx)
+	if err != nil {
+		log.Printf("could not update SSH keys for %s: %v", u.Name, err)
+		return
+	}
+	for _, b := range boxes {
+		if !running[b.Name] {
+			continue // gets the current keys when it next starts
+		}
+		if err := s.syncKeys(ctx, b); err != nil {
+			log.Printf("could not update SSH keys in %s: %v", b.Name, err)
+		}
+	}
+}

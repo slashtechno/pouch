@@ -1,0 +1,17 @@
+# Runs Pitchfork, which keeps the dev user's background processes going.
+# "--boot" starts every process marked boot_start, which is how things
+# added with "box keep" come back after the box restarts.
+
+[Unit]
+Description=Pitchfork supervisor for the dev user
+After=network.target docker.service
+
+[Service]
+User=dev
+WorkingDirectory=/home/dev
+Environment=PATH=/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/dev/.local/share/mise/shims/pitchfork supervisor run --boot
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
