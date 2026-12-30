@@ -21,27 +21,8 @@ func serverCommand() *cobra.Command {
 	run := &cobra.Command{
 		Use:   "run",
 		Short: "Run the server until stopped",
-		Long: "Settings are environment variables. An empty one counts as not set.\n\n" +
-			"  POUCH_URL                 address people use to reach the server\n" +
-			"                            (default http://localhost:7680)\n" +
-			"  POUCH_ADDR                address to listen on (default 127.0.0.1:7680);\n" +
-			"                            needs POUCH_URL set as well\n" +
-			"  POUCH_DATA                folder for the database and box disks\n" +
-			"                            (default ~/.local/share/pouch/server)\n" +
-			"  POUCH_APP_DOMAIN          apps are served at <box>.<this>\n" +
-			"                            (default the host in POUCH_URL)\n" +
-			"  POUCH_ADMIN               username of the admin (default admin)\n" +
-			"  POUCH_MAX_BOXES           boxes per member (default 5)\n" +
-			"  POUCH_BOX_CPUS            CPUs per box (default 2)\n" +
-			"  POUCH_BOX_MEMORY_GB       most memory a box may use (default 2)\n" +
-			"  POUCH_BOX_DISK_GB         most disk a box may use (default 20)\n" +
-			"  POUCH_OIDC_ISSUER         with POUCH_OIDC_CLIENT_ID and POUCH_OIDC_CLIENT_SECRET:\n" +
-			"                            sign people in through an OpenID Connect provider\n" +
-			"                            instead of passwords. POUCH_ADMIN is then your\n" +
-			"                            username there\n" +
-			"  POUCH_VM                  msb, or fake to try the server without virtual\n" +
-			"                            machines (default msb)",
-		Args: argCount(0, 0),
+		Long:  server.SettingsHelp,
+		Args:  argCount(0, 0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := server.ConfigFromEnv()
 			if err != nil {

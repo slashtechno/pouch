@@ -20,7 +20,8 @@ services:
     # Every setting goes in the file .env beside this one, a line each.
     # "pouch server run --help" lists them.
     env_file: .env
-    # The container decides these two itself, whatever .env says.
+    # These two are fixed, whatever .env says: Caddy and the volume below
+    # expect exactly them.
     environment:
       POUCH_DATA: /data
       POUCH_ADDR: 0.0.0.0:8080

@@ -162,7 +162,8 @@ carry over.
 ## Settings, upgrades and backups
 
 Settings are lines in `deploy/.env`; `docker compose up -d` applies a
-change. `docker compose exec pouch pouch server run --help` lists them.
+change. `docker compose exec pouch pouch server run --help` lists them;
+the container fixes `POUCH_ADDR` and `POUCH_DATA` itself.
 The ones you are most likely to want are `POUCH_BOX_CPUS`,
 `POUCH_BOX_MEMORY_GB` and `POUCH_BOX_DISK_GB`, each per box. Memory and
 disk are ceilings: a box takes only what it uses. They apply to boxes made
