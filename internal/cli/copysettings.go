@@ -131,10 +131,7 @@ func configCommand() *cobra.Command {
 		Args:    argCount(0, 0),
 		GroupID: "boxes",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			names := []string{gitIdentity}
-			for _, agent := range copiedSettings {
-				names = append(names, agent.name)
-			}
+			names := settingNames()
 			if !interactive() {
 				return fmt.Errorf("this asks questions, so it needs a terminal. The answers are kept in %s: "+
 					"skip_settings, a list of any of %q, and skip_settings_in_new_boxes, true or false", configPath(), names)
@@ -214,11 +211,27 @@ func (found foundSettings) nothing() bool {
 	return len(found.all()) == 0 && found.gitName == "" && found.gitEmail == ""
 }
 
+// settingNames is everything "pouch config" offers to copy or skip.
+func settingNames() []string {
+	names := []string{gitIdentity}
+	for _, agent := range copiedSettings {
+		names = append(names, agent.name)
+	}
+	return names
+}
+
 // findSettings looks in the home folder, leaving out what skip names (what
 // was unticked in "pouch config"). Only what exists here is copied:
 // a folder this computer does not have is left alone in the box.
 func findSettings(skip []string) (foundSettings, error) {
 	var found foundSettings
+	// Passing over a name it does not know would copy something that
+	// somebody asked to keep out.
+	for _, name := range skip {
+		if !slices.Contains(settingNames(), name) {
+			return found, fmt.Errorf("skip_settings in %s has %q, which is not something pouch copies; choose again with: pouch config", configPath(), name)
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return found, err

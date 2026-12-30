@@ -335,6 +335,11 @@ func findBox(cmd *cobra.Command, args []string) error {
 		if b.Owner != me.User.Name {
 			continue
 		}
+		// The name goes on to ssh and into file names. A server up to no
+		// good could send one that ssh takes for an option.
+		if !api.ValidName(b.Name) {
+			continue
+		}
 		names = append(names, b.Name)
 		if strings.HasPrefix(b.Name, args[0]) {
 			startingSo = append(startingSo, b.Name)
