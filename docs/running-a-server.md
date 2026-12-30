@@ -22,9 +22,8 @@ docker compose logs pouch
 ```
 
 This runs pouch, and [Caddy](https://caddyserver.com) for HTTPS. The first
-start prints a link in the log, then builds the box image, which takes a
-few minutes, and prints the link again. Open it and choose a password. You
-are now the user `admin`.
+start prints a link in the log. Open it and choose a password. You are now
+the user `admin`.
 
 Then, on your own computer:
 
@@ -172,7 +171,8 @@ afterwards.
 To upgrade, `git pull` and `docker compose up -d --build`. For every box
 this is a restart: apps and commands kept with `box keep` come back by
 themselves within a minute or so, and anything else that was running in a
-terminal there is gone.
+terminal there is gone. If the upgrade changed what goes into a box, the
+next `pouch new` takes a few minutes, as the first one did.
 
 Everything worth keeping is in the `pouch_pouch-data` volume: the
 database, the server's key to every box, and the boxes' disks. Keep a copy

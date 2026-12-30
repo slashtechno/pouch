@@ -3,9 +3,8 @@
 #
 # pouch copies this folder to /opt/pouch-image in a fresh machine, runs
 # this script there as root, and snapshots the result. Every new box starts
-# from that snapshot. Change anything in this folder and a new snapshot is
-# built: by a server on its next start, or by the next "pouch new" on your
-# own computer. Existing boxes are not changed.
+# from that snapshot. Change anything in this folder and the next
+# "pouch new" builds a new snapshot. Existing boxes are not changed.
 set -e
 export DEBIAN_FRONTEND=noninteractive
 files=/opt/pouch-image/files
@@ -31,7 +30,7 @@ ln -s ../g/ghostty /usr/share/terminfo/x/xterm-ghostty
 
 echo "==> Docker"
 mkdir -p /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+curl -fsSL --retry 3 https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 cp $files/docker.sources /etc/apt/sources.list.d/docker.sources
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \

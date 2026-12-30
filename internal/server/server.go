@@ -54,8 +54,6 @@ type Server struct {
 	// stopping is set when the server is shutting down.
 	stopping     atomic.Bool
 	appTransport *http.Transport
-	// firstInvite is the notice a new server prints until someone signs in.
-	firstInvite string
 
 	// testDial replaces the connection into a box, in tests only.
 	testDial func(ctx context.Context, boxName string, port int) (net.Conn, error)
@@ -68,12 +66,16 @@ type Server struct {
 	lockedUntil      map[string]time.Time
 	wrongPasswordsMu sync.Mutex
 
-	// The box image is built in the background on first start.
+	// The box image and how its build is going. See image.go.
 	imageArchive []byte // the image folder, packed
 	imageTag     string
 	imageMu      sync.Mutex
-	imageReady   bool
-	imageErr     error
+	image        api.Image
+	// A build outlives the request that started it, so it has its own
+	// context, which ends when the server stops.
+	buildCtx    context.Context
+	cancelBuild context.CancelFunc
+	imageBuild  sync.WaitGroup
 }
 
 // New opens the database and gets everything ready to serve.
@@ -133,7 +135,9 @@ func New(cfg Config) (*Server, error) {
 
 		imageArchive: imageArchive,
 		imageTag:     image.Tag(imageArchive),
+		image:        api.Image{State: api.ImageMissing},
 	}
+	s.buildCtx, s.cancelBuild = context.WithCancel(context.Background())
 	// The admin named in the settings exists from the start.
 	if _, err := firstAdmin(db, cfg.Admin); err != nil {
 		return nil, err
@@ -158,7 +162,7 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 
-	go s.prepareBoxes(ctx)
+	go s.startWantedBoxes(ctx)
 	go s.tidyEvery(ctx, time.Hour)
 
 	httpServer := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
@@ -176,6 +180,7 @@ func (s *Server) Run(ctx context.Context) error {
 	// Serve returns the moment Shutdown begins. Wait here until Shutdown
 	// has finished letting requests end.
 	<-requestsDone
+	s.stopImageBuild()
 	// From here on nothing may start a box (see startBox): a backup that
 	// is still finishing must not bring its box back up behind our back.
 	s.stopping.Store(true)
@@ -280,29 +285,9 @@ func (s *Server) appURL(hostname string) string {
 	return s.url.Scheme + "://" + hostname
 }
 
-// prepareBoxes starts every box that should be running, then builds the
-// box image if it is missing or anything in the image folder has changed. Boxes do not
+// startWantedBoxes starts every box that should be running. Boxes do not
 // restart on their own after the server's machine or container restarts,
-// so this is what brings them back. They come first because existing
-// boxes do not need the image.
-func (s *Server) prepareBoxes(ctx context.Context) {
-	s.startWantedBoxes(ctx)
-
-	err := s.buildImage(ctx)
-	s.imageMu.Lock()
-	s.imageReady = err == nil
-	s.imageErr = err
-	s.imageMu.Unlock()
-	if err != nil {
-		log.Printf("could not build the box image: %v", err)
-		log.Printf("existing boxes still work; fix the problem and restart the server to retry")
-		return
-	}
-	// Said again because the build's output has pushed the first one far
-	// up the log.
-	s.printFirstInvite()
-}
-
+// so this is what brings them back.
 func (s *Server) startWantedBoxes(ctx context.Context) {
 	boxes, err := s.store.ListBoxes(0) // 0: everyone's
 	if err != nil {
@@ -330,66 +315,11 @@ func (s *Server) startWantedBoxes(ctx context.Context) {
 	}
 }
 
-func (s *Server) buildImage(ctx context.Context) error {
-	// One build at a time, even when two commands ask at once.
-	unlock := s.lock(builderLock)
-	defer unlock()
-
-	ready, err := s.vm.HasImage(ctx, s.imageTag)
-	if err != nil {
-		return err
-	}
-	if ready {
-		return nil
-	}
-	log.Printf("building the box image; this takes a few minutes")
-	started := time.Now()
-	if err := s.vm.BuildImage(ctx, s.imageTag, s.imageArchive, prefixWriter{"  image | "}); err != nil {
-		return err
-	}
-	log.Printf("box image ready after %s", time.Since(started).Round(time.Second))
-	return nil
+// status reports the server's version. It is also how a client finds out
+// that a server is there.
+func (s *Server) status() api.Status {
+	return api.Status{Version: Version}
 }
-
-// status reports the server's version and whether it can make boxes yet.
-func (s *Server) status(ctx context.Context) api.Status {
-	if s.cfg.Local {
-		// Nothing builds in the background in local mode. The image is
-		// built when the first box asks for it (see newBox).
-		if ready, _ := s.vm.HasImage(ctx, s.imageTag); ready {
-			return api.Status{Version: Version, Image: api.ImageReady}
-		}
-		return api.Status{Version: Version, Image: api.ImageMissing}
-	}
-	s.imageMu.Lock()
-	defer s.imageMu.Unlock()
-	status := api.Status{Version: Version, Image: api.ImageBuilding}
-	if s.imageReady {
-		status.Image = api.ImageReady
-	}
-	if s.imageErr != nil {
-		status.Image = api.ImageFailed
-		status.ImageError = s.imageErr.Error()
-	}
-	return status
-}
-
-// prefixWriter writes each line it is given to the log with a prefix, so
-// the setup script's output is easy to tell apart.
-type prefixWriter struct{ prefix string }
-
-func (p prefixWriter) Write(data []byte) (int, error) {
-	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-		if strings.TrimSpace(line) != "" {
-			fmt.Fprintln(log.Writer(), p.prefix+line)
-		}
-	}
-	return len(data), nil
-}
-
-// builderLock is the name buildImage locks. No box can have it, because
-// box names have no dots.
-const builderLock = "image.build"
 
 // tidyEvery removes expired codes and sessions now and then.
 func (s *Server) tidyEvery(ctx context.Context, interval time.Duration) {

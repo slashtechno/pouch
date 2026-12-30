@@ -5,7 +5,7 @@ set -e
 
 # Downloading first and running second means a failed download stops here
 # with a clear error, instead of running half a script.
-curl -fsSL https://mise.run -o /tmp/install-mise.sh
+curl -fsSL --retry 3 https://mise.run -o /tmp/install-mise.sh
 sh /tmp/install-mise.sh
 rm /tmp/install-mise.sh
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"

@@ -7,6 +7,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -14,10 +16,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slashtechno/pouch/internal/api"
 	"github.com/slashtechno/pouch/internal/client"
 	"github.com/slashtechno/pouch/internal/store"
+	"github.com/slashtechno/pouch/internal/vm"
 )
 
 type testServer struct {
@@ -35,7 +39,7 @@ func newTestServer(t *testing.T) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.imageReady = true
+	s.image = api.Image{State: api.ImageReady}
 	ts := httptest.NewServer(s)
 	t.Cleanup(func() {
 		ts.Close()
@@ -464,6 +468,7 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 	ctx := context.Background()
 
 	owner := &client.Client{Server: address, Token: token}
+	buildImage(t, owner)
 	if _, err := owner.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("the command could not make a box on its own computer: %v", err)
 	}
@@ -472,5 +477,53 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 		if _, err := other.Boxes(ctx); err == nil {
 			t.Errorf("another program got in with the token %q", wrong)
 		}
+	}
+}
+
+// brokenBuild is a VM whose image build fails the first time, the way a
+// network that drops out half-way makes a real one fail.
+type brokenBuild struct {
+	vm.VM
+	failed bool
+}
+
+func (b *brokenBuild) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
+	if !b.failed {
+		b.failed = true
+		return errors.New("the network went away")
+	}
+	return b.VM.BuildImage(ctx, tag, archive, log)
+}
+
+// buildImage does what "pouch new" does first: ask for the image, then
+// wait while it builds.
+func buildImage(t *testing.T, c *client.Client) api.Image {
+	t.Helper()
+	ctx := context.Background()
+	image, err := c.PrepareImage(ctx)
+	for err == nil && image.State == api.ImageBuilding {
+		time.Sleep(10 * time.Millisecond)
+		image, err = c.Image(ctx)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return image
+}
+
+func TestFailedImageBuildIsTriedAgain(t *testing.T) {
+	ts := newTestServer(t)
+	ts.image = api.Image{State: api.ImageMissing}
+	ts.vm = &brokenBuild{VM: ts.vm}
+	_, c := ts.signIn("ada", api.Member)
+
+	if image := buildImage(t, c); image.State != api.ImageMissing || !strings.Contains(image.Error, "network") {
+		t.Fatalf("after a failed build: %+v, want missing with the reason", image)
+	}
+	if image := buildImage(t, c); image.State != api.ImageReady {
+		t.Fatalf("after asking again: %+v, want ready", image)
+	}
+	if _, err := c.NewBox(context.Background(), "shop"); err != nil {
+		t.Fatalf("new box once the image is built: %v", err)
 	}
 }

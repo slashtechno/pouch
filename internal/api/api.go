@@ -102,11 +102,17 @@ type SSHKeyRequest struct {
 // ---- about the server ----
 
 // Status can be read without signing in. The CLI uses it to tell whether a
-// server is there and whether it can make boxes yet.
+// server is there.
 type Status struct {
-	Version    string `json:"version"`
-	Image      string `json:"image"` // one of the Image words below
-	ImageError string `json:"image_error,omitempty"`
+	Version string `json:"version"`
+}
+
+// Image says how the image that new boxes start from is doing.
+// POST /api/image starts building it if need be; GET only looks.
+type Image struct {
+	State string `json:"state"` // one of the Image words below
+	// Why the last build failed, if it did. Asking again tries again.
+	Error string `json:"error,omitempty"`
 }
 
 // What Box.Status can say. Why a box is not running (stopped on purpose,
@@ -125,12 +131,11 @@ const (
 	Restart = "restart"
 )
 
-// What Status.Image can say about the image new boxes start from.
+// What Image.State can say.
 const (
 	ImageReady    = "ready"
-	ImageBuilding = "building" // a server does this when it first starts; a few minutes
-	ImageFailed   = "failed"   // the reason is in ImageError
-	ImageMissing  = "missing"  // without a server: the first box will build it
+	ImageBuilding = "building" // takes a few minutes
+	ImageMissing  = "missing"  // not built yet, or the last build failed
 )
 
 // Info describes the server to a signed-in client.

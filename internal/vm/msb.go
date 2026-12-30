@@ -165,11 +165,12 @@ func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log 
 		return err
 	}
 	if _, err := m.runWith(ctx, "", log, "exec", builderName, "--", "bash", "/opt/pouch-image/setup.sh"); err != nil {
-		return errors.New("the box setup script (image/setup.sh) failed; its output is in the log")
+		return errors.New("the box setup script (image/setup.sh) failed")
 	}
 	if _, err := m.run(ctx, "stop", builderName); err != nil {
 		return err
 	}
+	m.removeGroup(ctx, imageGroup(tag)) // left behind if an earlier attempt crashed
 	_, err = m.run(ctx, "snapshot", "create", imageGroup(tag), "--sandbox", builderName, "--name", "base", "--quiet")
 	if err != nil {
 		return err

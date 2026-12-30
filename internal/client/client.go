@@ -145,6 +145,21 @@ func (c *Client) Boxes(ctx context.Context) ([]api.Box, error) {
 	return out, err
 }
 
+// PrepareImage starts building the image new boxes start from, unless it
+// is there or already being built, and says which.
+func (c *Client) PrepareImage(ctx context.Context) (api.Image, error) {
+	var out api.Image
+	err := c.call(ctx, "POST", "/image", nil, &out)
+	return out, err
+}
+
+// Image says how the box image is doing, without starting anything.
+func (c *Client) Image(ctx context.Context) (api.Image, error) {
+	var out api.Image
+	err := c.call(ctx, "GET", "/image", nil, &out)
+	return out, err
+}
+
 func (c *Client) NewBox(ctx context.Context, name string) (api.Box, error) {
 	var out api.Box
 	err := c.call(ctx, "POST", "/boxes", api.NewBoxRequest{Name: name}, &out)

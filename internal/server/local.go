@@ -68,6 +68,7 @@ func StartLocal() (address, token string, stop func(), err error) {
 	go httpServer.Serve(listener)
 	stop = func() {
 		s.finishRequests(httpServer, time.Minute)
+		s.stopImageBuild()
 		s.store.Close()
 	}
 	return cfg.URL, s.localToken, stop, nil

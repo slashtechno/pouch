@@ -313,12 +313,6 @@ func (s *Server) printFirstInvite() error {
 	if signedIn || admin.PasswordHash != "" {
 		return nil
 	}
-	// Said a second time once the image is built. It has to be the same
-	// link: making a new invite cancels the one before.
-	if s.firstInvite != "" {
-		fmt.Fprint(os.Stderr, s.firstInvite)
-		return nil
-	}
 	if s.usesOIDC() {
 		fmt.Fprintf(os.Stderr, "\n  Nobody has signed in yet. Open %s and sign in as %q,\n  who is the admin.\n\n", s.cfg.URL, admin.Name)
 		return nil
@@ -327,8 +321,7 @@ func (s *Server) printFirstInvite() error {
 	if err != nil {
 		return err
 	}
-	s.firstInvite = fmt.Sprintf("\n  Nobody has signed in yet. Open this link to choose a password for the\n  first user, %q. It works once, for 24 hours:\n\n    %s\n\n", admin.Name, invite.URL)
-	fmt.Fprint(os.Stderr, s.firstInvite)
+	fmt.Fprintf(os.Stderr, "\n  Nobody has signed in yet. Open this link to choose a password for the\n  first user, %q. It works once, for 24 hours:\n\n    %s\n\n", admin.Name, invite.URL)
 	return nil
 }
 

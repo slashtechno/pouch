@@ -159,6 +159,10 @@ them, run `go install ./cmd/pouch` again, and the next `pouch new` builds
 boxes the new way. Upgrading pouch is the same: get the new source and
 run `go install ./cmd/pouch`. Boxes you already have are left as they are.
 
+That download happens once, so a new box has the tools as they were on
+that day. Inside a box, `sudo apt update && sudo apt upgrade` and
+`mise upgrade` bring them up to date.
+
 New boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
 20 GB of disk. Set `POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` or
 `POUCH_BOX_DISK_GB` in your shell to change that.

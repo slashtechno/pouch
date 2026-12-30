@@ -145,19 +145,12 @@ func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
-	if s.cfg.Local {
-		// No server has been running to build the image ahead of time, so
-		// the first box waits for it here.
-		if err := s.buildImage(ctx); err != nil {
-			return store.Box{}, err
-		}
-	} else {
-		switch status := s.status(ctx); status.Image {
-		case api.ImageFailed:
-			return store.Box{}, refuse(http.StatusServiceUnavailable, "the server could not build its box image; whoever runs it will find the reason in its log (%s)", status.ImageError)
-		case api.ImageBuilding:
-			return store.Box{}, refuse(http.StatusServiceUnavailable, "the server is still building its box image, which takes a few minutes; try again shortly")
-		}
+	image, err := s.prepareImage(ctx)
+	if err != nil {
+		return store.Box{}, err
+	}
+	if image.State != api.ImageReady {
+		return store.Box{}, refuse(http.StatusServiceUnavailable, "the box image is still being built, which takes a few minutes; try again shortly")
 	}
 	unlockOwner := s.lockOwner(owner)
 	defer unlockOwner()

@@ -37,29 +37,14 @@ func boxCommands() []*cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := c.Status(cmd.Context())
-			if err != nil {
+			if err := prepareImage(cmd.Context(), c); err != nil {
 				return err
 			}
-			doing := "Creating " + name + "…"
-			building := false
-			switch status.Image {
-			case api.ImageBuilding: // a server builds its image in the background
-				if err := waitForImage(cmd.Context(), c); err != nil {
-					return err
-				}
-			case api.ImageMissing: // on this computer, the first box builds it
-				building = true
-				doing = "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
-			}
-			err = working(cmd.Context(), doing, func(ctx context.Context) error {
+			err = working(cmd.Context(), "Creating "+name+"…", func(ctx context.Context) error {
 				_, err := c.NewBox(ctx, name)
 				return err
 			})
 			if err != nil {
-				if building && cmd.Context().Err() == nil {
-					return fmt.Errorf("%w\n\nThe details are in %s", err, localLogPath())
-				}
 				return err
 			}
 			done("Created %s", name)
@@ -329,25 +314,48 @@ func downloadBackup(ctx context.Context, c *client.Client, box, path string) (si
 	return size, os.Rename(partial, path)
 }
 
-// waitForImage waits while a server builds its box image, which it does
-// on first start and again after the image's files change.
-func waitForImage(ctx context.Context, c *client.Client) error {
-	return working(ctx, "The server is building its box image. This takes a few minutes…", func(ctx context.Context) error {
-		for {
-			status, err := c.Status(ctx)
-			if err != nil {
-				return err
+// prepareImage waits until the image that new boxes start from is there.
+// It is built for the first box, and again for the first box after an
+// upgrade changed what goes into one. A server carries on building without
+// this command, so running "pouch new" again picks up where the wait left
+// off.
+func prepareImage(ctx context.Context, c *client.Client) error {
+	image, err := c.PrepareImage(ctx)
+	if err != nil {
+		return err
+	}
+	if image.State == api.ImageBuilding {
+		title := "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
+		err = working(ctx, title, func(ctx context.Context) error {
+			for image.State == api.ImageBuilding {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(3 * time.Second):
+				}
+				var err error
+				if image, err = c.Image(ctx); err != nil {
+					return err
+				}
 			}
-			if status.Image != api.ImageBuilding {
-				return nil
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(3 * time.Second):
-			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-	})
+	}
+	if image.State == api.ImageReady {
+		return nil
+	}
+	reason := image.Error
+	if reason == "" {
+		reason = "the build was stopped before it finished"
+	}
+	output := "the server's log"
+	if localClient != nil {
+		output = localLogPath()
+	}
+	return fmt.Errorf("the box image could not be built: %s\n\nThe build's output is in %s. Running this command again tries again.", reason, output)
 }
 
 func megabytes(bytes int64) string {

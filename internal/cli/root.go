@@ -52,7 +52,9 @@ func Execute() int {
 
 	err := fang.Execute(ctx, root, fang.WithVersion(server.Version), fang.WithErrorHandler(printError))
 	// Without a server, the command ran the server's code itself. Let it
-	// finish tidying up, for example after Ctrl-C half-way through.
+	// finish tidying up, for example after Ctrl-C half-way through. From
+	// here a second Ctrl-C quits at once, for when the tidying up is slow.
+	stop()
 	stopLocal()
 	if err != nil {
 		return 1
