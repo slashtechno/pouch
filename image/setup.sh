@@ -62,7 +62,7 @@ mkdir -p /var/lib/systemd/linger /etc/xdg/user-tmpfiles.d
 touch /var/lib/systemd/linger/dev
 cp $files/gnupg-folder.conf /etc/xdg/user-tmpfiles.d/pouch.conf
 
-echo "==> Developer tools (mise, node, bun, uv, pitchfork, starship, zoxide)"
+echo "==> Developer tools (mise, node, bun, uv, pitchfork, starship, zoxide, tldr)"
 cp $files/AGENTS.md /etc/pouch/AGENTS.md
 sudo --login --user dev bash /opt/pouch-image/dev-tools.sh
 

@@ -9,8 +9,14 @@ curl -fsSL --retry 3 https://mise.run -o /tmp/install-mise.sh
 sh /tmp/install-mise.sh
 rm /tmp/install-mise.sh
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
-mise use -g -y node@lts bun@latest uv@latest pitchfork@latest starship@latest zoxide@latest
+mise use -g -y node@lts bun@latest uv@latest pitchfork@latest starship@latest zoxide@latest tealdeer@latest
 mise reshim
+
+# "tldr tar" shows examples for a command. Its pages are not kept in the
+# image, where they would only get old: with this setting tldr downloads
+# them the first time it is used, and again once a month.
+mkdir -p ~/.config/tealdeer
+printf '[updates]\nauto_update = true\n' > ~/.config/tealdeer/config.toml
 
 # A prompt with the box's name and git branch (starship), and "z" to jump
 # to a folder (zoxide). They are two lines in dev's own .bashrc, so a
