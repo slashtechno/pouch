@@ -150,8 +150,10 @@ func (m *msbVM) HasImage(ctx context.Context, tag string) (bool, error) {
 
 func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
 	// A flat disk (rather than layers) is what lets Docker work inside.
+	// 1 GB is enough for the setup script, and a build that takes more
+	// can push a small server, such as a Raspberry Pi, into swapping.
 	_, err := m.run(ctx, "create", baseImage, "--name", builderName, "--replace",
-		"--memory", "2G", "--root-disk", fmt.Sprintf("flat:%dG", ImageDiskGB), "--quiet")
+		"--memory", "1G", "--root-disk", fmt.Sprintf("flat:%dG", ImageDiskGB), "--quiet")
 	if err != nil {
 		return err
 	}
