@@ -69,20 +69,7 @@ func (s *Server) addBox(ctx context.Context, owner store.User, name string, crea
 	unlock := s.lock(name)
 	defer unlock()
 
-	if err := s.checkNewBoxName(name); err != nil {
-		return store.Box{}, err
-	}
-	if owner.Role != api.Admin {
-		owned, err := s.store.ListBoxes(owner.ID)
-		if err != nil {
-			return store.Box{}, err
-		}
-		if len(owned) >= s.cfg.MaxBoxes {
-			return store.Box{}, refuse(http.StatusForbidden, "you already have %d boxes, which is the limit on this server; delete one with: pouch rm <box>", len(owned))
-		}
-	}
-
-	b, err := s.store.CreateBox(name, owner.ID)
+	b, err := s.recordNewBox(owner, name)
 	if err != nil {
 		return store.Box{}, err
 	}
@@ -186,6 +173,28 @@ func (s *Server) newBox(ctx context.Context, owner store.User, name string) (sto
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
 		return s.vm.Create(ctx, spec, s.imageTag)
 	})
+}
+
+// recordNewBox checks that a new box may have this name and writes it
+// down. A box's name is also a web address, so this takes turns with
+// changes to apps (appsMu): otherwise a new box "shop-api" and an app at
+// shop-api, asked for at the same moment, could both be let through.
+func (s *Server) recordNewBox(owner store.User, name string) (store.Box, error) {
+	s.appsMu.Lock()
+	defer s.appsMu.Unlock()
+	if err := s.checkNewBoxName(name); err != nil {
+		return store.Box{}, err
+	}
+	if owner.Role != api.Admin {
+		owned, err := s.store.ListBoxes(owner.ID)
+		if err != nil {
+			return store.Box{}, err
+		}
+		if len(owned) >= s.cfg.MaxBoxes {
+			return store.Box{}, refuse(http.StatusForbidden, "you already have %d boxes, which is the limit on this server; delete one with: pouch rm <box>", len(owned))
+		}
+	}
+	return s.store.CreateBox(name, owner.ID)
 }
 
 // lockOwner makes one person's new, copied and restored boxes take turns,

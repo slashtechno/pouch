@@ -65,6 +65,8 @@ func (s *Server) handleExpose(w http.ResponseWriter, r *http.Request, u store.Us
 
 func (s *Server) handleUnexpose(w http.ResponseWriter, r *http.Request, u store.User) {
 	hostname := strings.ToLower(r.PathValue("hostname"))
+	s.appsMu.Lock()
+	defer s.appsMu.Unlock()
 	row, err := s.store.AppByHostname(hostname)
 	if err != nil || !mayUse(u, row.OwnerID) {
 		writeError(w, refuse(http.StatusNotFound, "you have no app at %s; see: pouch apps", hostname))
