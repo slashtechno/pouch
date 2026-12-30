@@ -135,6 +135,9 @@ func sshCommands() []*cobra.Command {
 				return err
 			}
 			name := strings.TrimSuffix(args[0], hostSuffix)
+			if err := checkName("box names", name); err != nil {
+				return err
+			}
 			conn, err := c.Tunnel(cmd.Context(), name)
 			if err != nil {
 				return err
@@ -165,7 +168,11 @@ func sshCommands() []*cobra.Command {
 			if err != nil {
 				return err
 			}
-			b, err := c.Box(cmd.Context(), strings.TrimSuffix(args[0], hostSuffix))
+			name := strings.TrimSuffix(args[0], hostSuffix)
+			if err := checkName("box names", name); err != nil {
+				return err
+			}
+			b, err := c.Box(cmd.Context(), name)
 			if err != nil {
 				return err
 			}
@@ -327,7 +334,7 @@ func sshSettings() (string, error) {
 	return fmt.Sprintf(`# Written by pouch. Changes here are overwritten.
 Host *%s
   User dev
-  ProxyCommand "%s" tunnel %%h
+  ProxyCommand "%s" tunnel '%%h'
   # These two keep settings from your own SSH config from getting in the
   # way: another port would change the name ssh asks the key for, and a
   # shared connection could outlive a change of place.
@@ -336,7 +343,7 @@ Host *%s
   IdentityFile "%s"
   IdentitiesOnly yes
   # The key to expect from a box comes from pouch, never from a file.
-  KnownHostsCommand "%s" host-key %%H
+  KnownHostsCommand "%s" host-key '%%H'
   UserKnownHostsFile /dev/null
   GlobalKnownHostsFile /dev/null
   StrictHostKeyChecking yes

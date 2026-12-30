@@ -117,7 +117,9 @@ func (s *Server) pageOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := strings.ToLower(claims.Username)
+	// Taken exactly as given. Folding "Alice" to "alice" would let two
+	// different people at the provider be the same pouch user.
+	name := claims.Username
 	if !api.ValidName(name) {
 		s.renderMessage(w, http.StatusForbidden, "Your username does not work with pouch",
 			"You signed in as "+claims.Username+". pouch usernames are "+api.NameRule+".")

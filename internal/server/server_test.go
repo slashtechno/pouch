@@ -352,10 +352,11 @@ func TestHostnameRules(t *testing.T) {
 		}
 	}
 	for _, refused := range []string{
-		"shop.pouch.test",       // the address alice's box gets by default
-		"pouch.test",            // the server itself
-		"anything.pouch.test",   // not named after his box
-		"blog.evil.pouch.test",  // more than one label under the app domain
+		"shop.pouch.test",      // the address alice's box gets by default
+		"pouch.test",           // the server itself
+		"anything.pouch.test",  // not named after his box
+		"blog.evil.pouch.test", // more than one label under the app domain
+		"blog-x.shop.pouch.test",
 		"bobs-blog.example.org", // a domain of his own: admins only
 		"not a hostname",
 	} {

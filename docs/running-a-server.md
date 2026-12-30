@@ -138,8 +138,8 @@ provider's `alice` use this server.
 
 People are matched by their username at the provider and nothing else, so
 it must be one they cannot change themselves (check this in Authentik and
-Keycloak), and it has to fit pouch's rule for names: `jane.doe` or an
-email address will not work. Removing someone at the provider stops new
+Keycloak), and it has to fit pouch's rule for names exactly: `jane.doe`,
+`Jane` or an email address will not work. Removing someone at the provider stops new
 sign-ins, but the computers and browsers they already signed in keep
 working until you run `pouch user reset` or `pouch user rm`.
 

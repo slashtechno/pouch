@@ -100,20 +100,26 @@ func (m *msbVM) runWith(ctx context.Context, stdin string, showTo io.Writer, arg
 }
 
 // limitedBuffer collects output up to a limit and quietly drops the rest.
-// It is a bytes.Buffer whose Write is replaced.
 // Commands run inside a box are the box owner's to tamper with, and must
 // not be able to fill the server's memory.
+//
+// The bytes.Buffer is a named field on purpose. Embedding it would also
+// give this type the buffer's other ways of being written to, which know
+// nothing of the limit, and Go uses one of them when copying a command's
+// output.
 type limitedBuffer struct {
-	bytes.Buffer
-	limit int
+	buffer bytes.Buffer
+	limit  int
 }
 
 func (b *limitedBuffer) Write(data []byte) (int, error) {
-	if room := b.limit - b.Len(); room > 0 {
-		b.Buffer.Write(data[:min(room, len(data))])
+	if room := b.limit - b.buffer.Len(); room > 0 {
+		b.buffer.Write(data[:min(room, len(data))])
 	}
 	return len(data), nil
 }
+
+func (b *limitedBuffer) String() string { return b.buffer.String() }
 
 func imageGroup(tag string) string { return "pouch-base-" + tag }
 

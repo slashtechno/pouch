@@ -47,6 +47,8 @@ type Server struct {
 	// with the id of the user it belongs to (see streams.go).
 	tunnels   map[io.Closer]int64
 	tunnelsMu sync.Mutex
+	// appsMu makes changes to which app is at which address take turns.
+	appsMu sync.Mutex
 	// stopping is set when the server is shutting down.
 	stopping     atomic.Bool
 	appTransport *http.Transport

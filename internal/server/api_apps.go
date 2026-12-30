@@ -43,6 +43,10 @@ func (s *Server) handleExpose(w http.ResponseWriter, r *http.Request, u store.Us
 		writeError(w, err)
 		return
 	}
+	// Checking an address and taking it must be one step, or two requests
+	// at the same moment could both pass the check.
+	s.appsMu.Lock()
+	defer s.appsMu.Unlock()
 	if err := s.checkApp(u, hostname, b, in); err != nil {
 		writeError(w, err)
 		return
@@ -103,7 +107,9 @@ func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.Exp
 			return refuse(http.StatusForbidden, "only admins can serve an app at a domain outside %s", s.cfg.AppDomain)
 		}
 	} else {
-		if label != b.Name && !strings.HasPrefix(label, b.Name+"-") {
+		// One name only: shop-x.blog.example.dev would look like part of
+		// the box "blog".
+		if strings.Contains(label, ".") || (label != b.Name && !strings.HasPrefix(label, b.Name+"-")) {
 			return refuse(http.StatusUnprocessableEntity, "under %s, the box %s can use %s.%s or names starting with %s-",
 				s.cfg.AppDomain, b.Name, b.Name, s.cfg.AppDomain, b.Name)
 		}
