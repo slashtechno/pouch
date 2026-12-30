@@ -12,29 +12,31 @@ Set FontSize 16
 Set Width 1200
 Set Height 600
 
+Set TypingSpeed 35ms
+
 Type "pouch new shop"
 Enter
-Sleep 4s
+Sleep 2.5s
 
 Type "pouch ssh shop"
 Enter
-Sleep 4s
+Sleep 2.5s
 
 Type "docker --version && node --version"
 Enter
-Sleep 2s
+Sleep 1.5s
 
 Type "exit"
 Enter
-Sleep 1s
+Sleep 700ms
 
 Type "pouch cp shop shop2"
 Enter
-Sleep 5s
+Sleep 4s
 
 Type "pouch ls"
 Enter
-Sleep 3s
+Sleep 2.5s
 
 Hide
 Type "pouch rm shop --yes && pouch rm shop2 --yes"
