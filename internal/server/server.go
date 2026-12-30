@@ -49,7 +49,8 @@ type Server struct {
 	tunnelsMu sync.Mutex
 	// appsMu makes changes to which app is at which address take turns.
 	appsMu sync.Mutex
-	// streams counts the copies, backups and restores in progress.
+	// streams counts the copies, backups, restores and image builds in
+	// progress.
 	streams sync.WaitGroup
 	// stopping is set when the server is shutting down.
 	stopping     atomic.Bool
@@ -66,16 +67,13 @@ type Server struct {
 	lockedUntil      map[string]time.Time
 	wrongPasswordsMu sync.Mutex
 
-	// The box image and how its build is going. See image.go.
+	// The box image. See image.go.
 	imageArchive []byte // the image folder, packed
 	imageTag     string
-	imageMu      sync.Mutex
-	image        api.Image
 	// A build outlives the request that started it, so it has its own
 	// context, which ends when the server stops.
 	buildCtx    context.Context
 	cancelBuild context.CancelFunc
-	imageBuild  sync.WaitGroup
 }
 
 // New opens the database and gets everything ready to serve.
@@ -135,7 +133,6 @@ func New(cfg Config) (*Server, error) {
 
 		imageArchive: imageArchive,
 		imageTag:     image.Tag(imageArchive),
-		image:        api.Image{State: api.ImageMissing},
 	}
 	s.buildCtx, s.cancelBuild = context.WithCancel(context.Background())
 	// The admin named in the settings exists from the start.
@@ -180,7 +177,6 @@ func (s *Server) Run(ctx context.Context) error {
 	// Serve returns the moment Shutdown begins. Wait here until Shutdown
 	// has finished letting requests end.
 	<-requestsDone
-	s.stopImageBuild()
 	// From here on nothing may start a box (see startBox): a backup that
 	// is still finishing must not bring its box back up behind our back.
 	s.stopping.Store(true)
@@ -250,6 +246,8 @@ func (s *Server) appLabel(host string) (label string, ok bool) {
 // finishRequests stops taking new requests and gives those in progress,
 // such as a box being copied, some time to end.
 func (s *Server) finishRequests(httpServer *http.Server, upTo time.Duration) {
+	// An image build would not end for anything less.
+	s.cancelBuild()
 	ctx, cancel := context.WithTimeout(context.Background(), upTo)
 	defer cancel()
 	if err := httpServer.Shutdown(ctx); err != nil {
@@ -338,25 +336,49 @@ func (s *Server) tidyEvery(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// lock makes work on one named thing take turns: a box, one owner's new
-// boxes (lockOwner) or the image build. Call the returned function when
+// lock makes work on one named thing take turns: a box or the image
+// build. Call the returned function when
 // done. To lock a box, use lockBox, which also reads it again.
 //
 // The lock is a file rather than something in memory because, in local
 // mode, each pouch command is a separate program: an editor opening three
 // SSH connections at once must not start a stopped box three times.
 func (s *Server) lock(name string) (unlock func()) {
-	dir := filepath.Join(s.cfg.DataDir, "locks")
-	os.MkdirAll(dir, 0o700)
-	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := s.flock(name, syscall.LOCK_EX)
 	if err != nil {
 		log.Printf("could not take the lock %s: %v", name, err)
 		return func() {}
 	}
-	// Flock waits until no other program, or other part of this one, holds
-	// the lock. Closing the file gives it up.
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		log.Printf("could not take the lock %s: %v", name, err)
+	return unlock
+}
+
+var errLocked = errors.New("something else holds this lock")
+
+// tryLock is lock for a wait that can be given up: when the lock is taken
+// it returns errLocked at once, and the caller decides when to try again.
+func (s *Server) tryLock(name string) (unlock func(), err error) {
+	unlock, err = s.flock(name, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, errLocked
 	}
-	return func() { file.Close() }
+	return unlock, err
+}
+
+func (s *Server) flock(name string, how int) (unlock func(), err error) {
+	dir := filepath.Join(s.cfg.DataDir, "locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	// Flock waits until no other program, or other part of this one, holds
+	// the lock (or, with LOCK_NB, fails instead of waiting). Closing the
+	// file gives the lock up.
+	if err := syscall.Flock(int(file.Fd()), how); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return func() { file.Close() }, nil
 }

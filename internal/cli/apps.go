@@ -30,6 +30,7 @@ func appCommands() []*cobra.Command {
 			"  pouch expose blog 8000 --public --domain blog.example.com",
 		Args:    argCount(2, 2),
 		GroupID: "server",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			box := args[0]
 			port, err := portNumber(args[1])
@@ -82,9 +83,9 @@ func appCommands() []*cobra.Command {
 	expose.Flags().StringVar(&domain, "domain", "", "serve at a domain of your own instead (admins)")
 
 	unexpose := &cobra.Command{
-		Use:     "unexpose <app>",
+		Use:     "unexpose <address>",
 		Short:   "Take an app's web address away",
-		Long:    "An app is named the way expose made it: by its box (shop), by its box\nand --as name (shop-api), or by its whole address.",
+		Long:    "The address is the one pouch apps shows. For an app on the server's own\ndomain, the part before the first dot is enough.",
 		Example: "  pouch unexpose shop\n  pouch unexpose shop-api\n  pouch unexpose blog.example.com",
 		Args:    argCount(1, 1),
 		GroupID: "server",
@@ -93,7 +94,8 @@ func appCommands() []*cobra.Command {
 			if err != nil {
 				return err
 			}
-			hostname := args[0]
+			// The address may be pasted from pouch apps: https://, port and all.
+			hostname, _, _ := strings.Cut(hostOf(args[0]), ":")
 			// A bare box name means the address expose gave it by default.
 			if !strings.Contains(hostname, ".") {
 				me, err := c.Me(cmd.Context())

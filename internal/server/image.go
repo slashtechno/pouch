@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -17,56 +18,57 @@ import (
 // minutes, so it happens when somebody first asks for a box, not every
 // time the server starts or is upgraded.
 //
-// The build runs in the background, not inside a request. "pouch new"
-// asks for it, then asks how it is going until it is done. A request held
-// open for minutes would be cut off by some proxies, and a build should
-// not die because the computer that asked went to sleep.
+// "pouch new" waits on the build the way "pouch backup" waits on a backup
+// (see streams.go). Unlike a backup, a build on a server does not stop when
+// the command that asked for it goes away: it carries on to the end, and
+// the next "pouch new" finds the image there.
 
-// prepareImage starts building the image unless it is there or already
-// being built, and says which. After a failed build, asking again is how
-// to try again.
-func (s *Server) prepareImage(ctx context.Context) (api.Image, error) {
-	s.imageMu.Lock()
-	defer s.imageMu.Unlock()
-	if s.image.State != api.ImageMissing {
-		return s.image, nil
-	}
-	if s.buildCtx.Err() != nil {
-		return api.Image{}, refuse(http.StatusServiceUnavailable, "the server is stopping; try again once it is back")
-	}
-	ready, err := s.vm.HasImage(ctx, s.imageTag)
+func (s *Server) handleImage(w http.ResponseWriter, r *http.Request, u store.User) {
+	ready, err := s.vm.HasImage(r.Context(), s.imageTag)
 	if err != nil {
-		return api.Image{}, err
+		writeError(w, err)
+		return
 	}
-	if ready {
-		s.image = api.Image{State: api.ImageReady}
-	} else {
-		s.image = api.Image{State: api.ImageBuilding}
-		s.imageBuild.Go(s.buildImage)
-	}
-	return s.image, nil
+	writeJSON(w, http.StatusOK, api.Image{Ready: ready})
 }
 
-func (s *Server) buildImage() {
-	err := s.buildImageOnce(s.buildCtx)
-	s.imageMu.Lock()
-	if err == nil {
-		s.image = api.Image{State: api.ImageReady}
-	} else {
-		s.image = api.Image{State: api.ImageMissing, Error: err.Error()}
+func (s *Server) handleBuildImage(w http.ResponseWriter, r *http.Request, u store.User) {
+	ws, done := s.openStream(w, r)
+	if ws == nil {
+		return
 	}
-	s.imageMu.Unlock()
-	if err != nil && s.buildCtx.Err() == nil {
-		log.Printf("could not build the box image: %v", err)
-		log.Printf("existing boxes still work; the next \"pouch new\" tries again")
-	}
+	defer done()
+	sendResult(ws, s.buildImage(keepAwake(r.Context(), ws)))
 }
 
-func (s *Server) buildImageOnce(ctx context.Context) error {
-	// Without a server, two commands on one computer are two programs.
-	// The lock makes the second wait, and then find the image there.
-	unlock := s.lock(builderLock)
+// errStopping is what people waiting for a build hear when the server stops.
+var errStopping = refuse(http.StatusServiceUnavailable, "the server stopped before the box image was built")
+
+// buildImage builds the image unless it is already there. waiting ends when
+// the person who asked goes away. That takes them out of the queue, but a
+// build that has started goes on until the server itself stops.
+func (s *Server) buildImage(waiting context.Context) error {
+	// Two people asking at once, or two commands on a computer without a
+	// server, take turns. The second then finds the image there.
+	unlock, err := s.tryLock(builderLock)
+	for errors.Is(err, errLocked) {
+		select {
+		case <-waiting.Done():
+			return waiting.Err()
+		case <-s.buildCtx.Done():
+			return errStopping
+		case <-time.After(300 * time.Millisecond):
+		}
+		unlock, err = s.tryLock(builderLock)
+	}
+	if err != nil {
+		return err
+	}
 	defer unlock()
+	ctx := s.buildCtx
+	if ctx.Err() != nil {
+		return errStopping
+	}
 	ready, err := s.vm.HasImage(ctx, s.imageTag)
 	if err != nil || ready {
 		return err
@@ -74,22 +76,16 @@ func (s *Server) buildImageOnce(ctx context.Context) error {
 	log.Printf("building the box image; this takes a few minutes")
 	started := time.Now()
 	if err := s.vm.BuildImage(ctx, s.imageTag, s.imageArchive, prefixWriter{"  image | "}); err != nil {
+		if ctx.Err() != nil {
+			return errStopping
+		}
 		return err
 	}
 	log.Printf("box image ready after %s", time.Since(started).Round(time.Second))
 	return nil
 }
 
-// stopImageBuild ends a build in progress and waits until it has tidied
-// up after itself. The lock means no new build starts while it waits.
-func (s *Server) stopImageBuild() {
-	s.imageMu.Lock()
-	s.cancelBuild()
-	s.imageMu.Unlock()
-	s.imageBuild.Wait()
-}
-
-// builderLock is the name buildImageOnce locks. No box can have it,
+// builderLock is the name buildImage locks. No box can have it,
 // because box names have no dots.
 const builderLock = "image.build"
 
@@ -107,20 +103,4 @@ func (p prefixWriter) Write(data []byte) (int, error) {
 		}
 	}
 	return len(data), nil
-}
-
-func (s *Server) handlePrepareImage(w http.ResponseWriter, r *http.Request, u store.User) {
-	image, err := s.prepareImage(r.Context())
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, image)
-}
-
-func (s *Server) handleImage(w http.ResponseWriter, r *http.Request, u store.User) {
-	s.imageMu.Lock()
-	image := s.image
-	s.imageMu.Unlock()
-	writeJSON(w, http.StatusOK, image)
 }

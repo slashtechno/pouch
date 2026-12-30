@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/sahilm/fuzzy"
 	"github.com/spf13/cobra"
 
 	"github.com/slashtechno/pouch/internal/api"
@@ -19,12 +21,13 @@ import (
 )
 
 func boxCommands() []*cobra.Command {
+	var noSettings bool
 	newCmd := &cobra.Command{
 		Use:   "new <name>",
 		Short: "Create a box",
-		Long: "The new box gets the settings and skills your coding agents keep on this\n" +
-			"computer, the same copy pouch copy-settings makes. pouch config chooses\n" +
-			"what is copied, or turns this off.",
+		Long: "The new box gets your git name and email, and your coding agents' settings\n" +
+			"and skills: the same copy pouch copy-settings makes. pouch config chooses\n" +
+			"what is copied, or turns this off. --no-settings turns it off for one box.",
 		Example: "  pouch new shop",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
@@ -48,6 +51,10 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			done("Created %s", name)
+			if noSettings {
+				hint("pouch ssh " + name)
+				return nil
+			}
 			// The box is made, which is what was asked for. If the copy
 			// fails, say so without calling the command failed.
 			if err := copySettingsIntoNew(cmd.Context(), name); err != nil {
@@ -60,6 +67,8 @@ func boxCommands() []*cobra.Command {
 			return nil
 		},
 	}
+
+	newCmd.Flags().BoolVar(&noSettings, "no-settings", false, "do not copy your settings into this box")
 
 	ls := &cobra.Command{
 		Use:     "ls",
@@ -160,6 +169,7 @@ func boxCommands() []*cobra.Command {
 		Long:    "The original stops for a moment while the copy is taken.",
 		Args:    argCount(2, 2),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source, name := args[0], args[1]
 			if err := checkName("box names", name); err != nil {
@@ -190,6 +200,7 @@ func boxCommands() []*cobra.Command {
 			"The file holds everything in the box, including any passwords, tokens and\nkeys saved there. Keep it as safe as you would keep those.",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			fileName := fmt.Sprintf("%s-%s.pouchbox", name, time.Now().Format(dateFormat))
@@ -272,6 +283,7 @@ func runningCommand(action, doing, result string) *cobra.Command {
 		Short:   strings.ToUpper(action[:1]) + action[1:] + " a box",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := connect()
 			if err != nil {
@@ -289,6 +301,61 @@ func runningCommand(action, doing, result string) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// findBox lets a few letters of a box's name stand for the whole name:
+// "pouch ssh per" or "pouch ssh psnl" reaches personal. It runs before the
+// command does and puts the whole name in place of what was typed, so the
+// command itself never sees a short one. "pouch rm" does not use it:
+// deleting cannot be undone.
+func findBox(cmd *cobra.Command, args []string) error {
+	// In a script nobody is there to notice a wrong guess.
+	if !interactive() {
+		return nil
+	}
+	c, err := connect()
+	if err != nil {
+		return nil // the command connects too, and says what is wrong
+	}
+	boxes, err := c.Boxes(cmd.Context())
+	if err != nil {
+		return err
+	}
+	me, err := c.Me(cmd.Context())
+	if err != nil {
+		return err
+	}
+	var names, startingSo []string
+	for _, b := range boxes {
+		if b.Name == args[0] {
+			return nil
+		}
+		// Admins see everyone's boxes. Reaching into somebody else's takes
+		// its whole name.
+		if b.Owner != me.User.Name {
+			continue
+		}
+		names = append(names, b.Name)
+		if strings.HasPrefix(b.Name, args[0]) {
+			startingSo = append(startingSo, b.Name)
+		}
+	}
+	// "web" means web-staging before it means my-web.
+	if len(startingSo) > 0 {
+		names = startingSo
+	}
+	// The best match comes first. With no match the name stays as typed,
+	// and the command gets the server's own "you have no box named" for it.
+	matches := fuzzy.Find(args[0], names)
+	if len(matches) == 0 {
+		return nil
+	}
+	if len(matches) > 1 && matches[0].Score == matches[1].Score {
+		return fmt.Errorf("it is not clear which box %s means: %s or %s; type more of the name", args[0], matches[0].Str, matches[1].Str)
+	}
+	args[0] = matches[0].Str
+	lipgloss.Fprintln(os.Stderr, faint.Render("Using "+args[0]))
+	return nil
 }
 
 // downloadBackup saves a box's backup to a file and returns its size.
@@ -314,48 +381,29 @@ func downloadBackup(ctx context.Context, c *client.Client, box, path string) (si
 	return size, os.Rename(partial, path)
 }
 
-// prepareImage waits until the image that new boxes start from is there.
+// prepareImage makes sure the image that new boxes start from is there.
 // It is built for the first box, and again for the first box after an
-// upgrade changed what goes into one. A server carries on building without
-// this command, so running "pouch new" again picks up where the wait left
-// off.
+// upgrade changed what goes into one.
 func prepareImage(ctx context.Context, c *client.Client) error {
-	image, err := c.PrepareImage(ctx)
-	if err != nil {
+	image, err := c.Image(ctx)
+	if err != nil || image.Ready {
 		return err
 	}
-	if image.State == api.ImageBuilding {
-		title := "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
-		err = working(ctx, title, func(ctx context.Context) error {
-			for image.State == api.ImageBuilding {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(3 * time.Second):
-				}
-				var err error
-				if image, err = c.Image(ctx); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
+	title := "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
+	err = working(ctx, title, func(ctx context.Context) error {
+		return c.BuildImage(ctx)
+	})
+	if err == nil || ctx.Err() != nil {
+		return err
 	}
-	if image.State == api.ImageReady {
-		return nil
-	}
-	reason := image.Error
-	if reason == "" {
-		reason = "the build was stopped before it finished"
+	if errors.Is(err, client.ErrLost) {
+		return fmt.Errorf("%w\n\nThe server may still be building the box image. Running this command again waits for it.", err)
 	}
 	output := "the server's log"
 	if localClient != nil {
 		output = localLogPath()
 	}
-	return fmt.Errorf("the box image could not be built: %s\n\nThe build's output is in %s. Running this command again tries again.", reason, output)
+	return fmt.Errorf("the box image could not be built: %w\n\nThe build's output is in %s. Running this command again tries again.", err, output)
 }
 
 func megabytes(bytes int64) string {

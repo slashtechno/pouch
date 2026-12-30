@@ -43,6 +43,7 @@ func sshCommands() []*cobra.Command {
 		Example: "  pouch ssh shop\n  pouch ssh shop docker ps\n  pouch ssh -A shop",
 		Args:    argCount(1, -1),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var options []string
 			if forwardKeys {
@@ -69,6 +70,7 @@ func sshCommands() []*cobra.Command {
 		Example: "  pouch forward shop 3000\n  pouch forward shop 3000 8080   # at localhost:8080 instead",
 		Args:    argCount(2, 3),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, err := portNumber(args[1])
 			if err != nil {
@@ -272,9 +274,8 @@ func sshProgram(ctx context.Context, box string, options []string, command ...st
 	// ssh starts "pouch tunnel" itself. This tells that second pouch which
 	// place the box is in, even if "pouch use" changes in the meantime.
 	where := localPlace
-	// place cannot fail here: readyForSSH has already used it.
-	if s, onServer, _ := place(); onServer {
-		where = s.Server
+	if inUse.Server != "" {
+		where = inUse.Server
 	}
 	program.Env = append(os.Environ(), "POUCH_ON="+where)
 	return program

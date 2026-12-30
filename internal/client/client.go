@@ -22,6 +22,10 @@ import (
 // ErrUnreachable is returned when no server answered at all.
 var ErrUnreachable = errors.New("could not reach the pouch server")
 
+// ErrLost is returned when a long operation's connection broke, so how the
+// operation went is not known.
+var ErrLost = errors.New("the connection to the server was lost before it finished")
+
 type Client struct {
 	Server string // for example https://pouch.example.dev
 	Token  string
@@ -145,19 +149,21 @@ func (c *Client) Boxes(ctx context.Context) ([]api.Box, error) {
 	return out, err
 }
 
-// PrepareImage starts building the image new boxes start from, unless it
-// is there or already being built, and says which.
-func (c *Client) PrepareImage(ctx context.Context) (api.Image, error) {
-	var out api.Image
-	err := c.call(ctx, "POST", "/image", nil, &out)
-	return out, err
-}
-
-// Image says how the box image is doing, without starting anything.
+// Image says whether the image new boxes start from has been built.
 func (c *Client) Image(ctx context.Context) (api.Image, error) {
 	var out api.Image
 	err := c.call(ctx, "GET", "/image", nil, &out)
 	return out, err
+}
+
+// BuildImage builds that image, or waits for a build already going on.
+func (c *Client) BuildImage(ctx context.Context) error {
+	ws, err := c.stream(ctx, "/image/build")
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	return result(ctx, ws, io.Discard)
 }
 
 func (c *Client) NewBox(ctx context.Context, name string) (api.Box, error) {
@@ -322,5 +328,5 @@ func lost(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err() // cancelled, for example with Ctrl-C
 	}
-	return fmt.Errorf("the connection to the server was lost before it finished: %w", err)
+	return fmt.Errorf("%w (%v)", ErrLost, err)
 }

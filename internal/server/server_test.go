@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/slashtechno/pouch/internal/api"
 	"github.com/slashtechno/pouch/internal/client"
@@ -39,7 +38,8 @@ func newTestServer(t *testing.T) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.image = api.Image{State: api.ImageReady}
+	// Tests start with the box image built, as a server in use has it.
+	s.vm.BuildImage(context.Background(), s.imageTag, nil, io.Discard)
 	ts := httptest.NewServer(s)
 	t.Cleanup(func() {
 		ts.Close()
@@ -468,7 +468,9 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 	ctx := context.Background()
 
 	owner := &client.Client{Server: address, Token: token}
-	buildImage(t, owner)
+	if err := owner.BuildImage(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := owner.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("the command could not make a box on its own computer: %v", err)
 	}
@@ -495,35 +497,22 @@ func (b *brokenBuild) BuildImage(ctx context.Context, tag string, archive []byte
 	return b.VM.BuildImage(ctx, tag, archive, log)
 }
 
-// buildImage does what "pouch new" does first: ask for the image, then
-// wait while it builds.
-func buildImage(t *testing.T, c *client.Client) api.Image {
-	t.Helper()
-	ctx := context.Background()
-	image, err := c.PrepareImage(ctx)
-	for err == nil && image.State == api.ImageBuilding {
-		time.Sleep(10 * time.Millisecond)
-		image, err = c.Image(ctx)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return image
-}
-
 func TestFailedImageBuildIsTriedAgain(t *testing.T) {
 	ts := newTestServer(t)
-	ts.image = api.Image{State: api.ImageMissing}
-	ts.vm = &brokenBuild{VM: ts.vm}
+	ts.vm = &brokenBuild{VM: vm.NewFake()} // a VM tool with no image yet
 	_, c := ts.signIn("ada", api.Member)
+	ctx := context.Background()
 
-	if image := buildImage(t, c); image.State != api.ImageMissing || !strings.Contains(image.Error, "network") {
-		t.Fatalf("after a failed build: %+v, want missing with the reason", image)
+	if err := c.BuildImage(ctx); err == nil || !strings.Contains(err.Error(), "network") {
+		t.Fatalf("a failed build said %v, want the reason", err)
 	}
-	if image := buildImage(t, c); image.State != api.ImageReady {
-		t.Fatalf("after asking again: %+v, want ready", image)
+	if _, err := c.NewBox(ctx, "shop"); err == nil {
+		t.Fatal("a box was made without an image")
 	}
-	if _, err := c.NewBox(context.Background(), "shop"); err != nil {
+	if err := c.BuildImage(ctx); err != nil {
+		t.Fatalf("asking again: %v", err)
+	}
+	if _, err := c.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("new box once the image is built: %v", err)
 	}
 }

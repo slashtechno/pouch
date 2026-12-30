@@ -1,8 +1,7 @@
 package cli
 
-// config.json, where the CLI remembers sign-ins and choices, and the
-// config command that asks for the choices. Choosing where a command's
-// boxes are ("pouch use", --on) is in place.go.
+// config.json, where the CLI remembers sign-ins and choices. Choosing where
+// a command's boxes are ("pouch use", --on) is in place.go.
 
 import (
 	"encoding/json"
@@ -10,11 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-
-	"charm.land/huh/v2"
-	"github.com/spf13/cobra"
 
 	"github.com/slashtechno/pouch/internal/client"
 	"github.com/slashtechno/pouch/internal/paths"
@@ -33,9 +28,9 @@ type config struct {
 	Use     string   `json:"use"`
 	Servers []signIn `json:"servers"`
 
-	// What "pouch config" chose about copying coding agents' settings
-	// into boxes (see copysettings.go). Both are empty until someone
-	// chooses otherwise, which means: copy everything, into every new box.
+	// What "pouch config" chose about copying settings into boxes (see
+	// copysettings.go). Both are empty until someone chooses otherwise,
+	// which means: copy everything, into every new box.
 	SkipSettings           []string `json:"skip_settings,omitempty"`
 	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
 }
@@ -134,84 +129,4 @@ func writeFile(path string, content []byte) error {
 		os.Remove(temporary.Name())
 	}
 	return err
-}
-
-// configCommand is "pouch config": the choices about copying settings
-// that are remembered, in config.json.
-func configCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "config",
-		Short: "Choose which coding agent settings go into boxes",
-		Long: "Shows the settings and skills that coding agents keep on this computer\n" +
-			"as a checklist of what to copy into boxes, and asks whether pouch new\n" +
-			"copies them into new boxes. The answers are remembered.",
-		Args:    argCount(0, 0),
-		GroupID: "boxes",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if !interactive() {
-				return fmt.Errorf("this asks questions, so it needs a terminal; the answers are skip_settings and skip_settings_in_new_boxes in %s", configPath())
-			}
-			cfg, err := readConfig()
-			if err != nil {
-				return err
-			}
-			// Everything on this computer is offered, skipped or not.
-			found, err := findSettings(nil)
-			if err != nil {
-				return err
-			}
-			offered := found.all()
-			if found.gitName != "" || found.gitEmail != "" {
-				offered = append(offered, gitIdentity)
-			}
-			var options []huh.Option[string]
-			for _, name := range offered {
-				label := "~/" + name
-				if name == gitIdentity {
-					label = "your git name and email, for boxes that have none"
-				}
-				options = append(options, huh.NewOption(label, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
-			}
-			var chosen []string
-			intoNew := !cfg.SkipSettingsInNewBoxes
-			questions := []huh.Field{
-				huh.NewConfirm().Title("Copy your coding agents' settings into every new box?").
-					Description("Either way, pouch copy-settings <box> copies them when you ask.").
-					Affirmative("Yes").Negative("No").Value(&intoNew),
-			}
-			if len(options) > 0 {
-				questions = append(questions, huh.NewMultiSelect[string]().Title("Which ones?").
-					Description("Space ticks and unticks, Enter saves.").
-					Options(options...).Value(&chosen))
-			}
-			if err := huh.NewForm(huh.NewGroup(questions...)).Run(); err != nil {
-				return err
-			}
-			// Read again: pouch login or pouch use in another terminal
-			// may have changed the file while the questions were open.
-			if cfg, err = readConfig(); err != nil {
-				return err
-			}
-			cfg.SkipSettingsInNewBoxes = !intoNew
-			// What was not offered, because it is not on this computer
-			// right now, stays as it was.
-			var skip []string
-			for _, name := range cfg.SkipSettings {
-				if !slices.Contains(offered, name) {
-					skip = append(skip, name)
-				}
-			}
-			for _, name := range offered {
-				if !slices.Contains(chosen, name) {
-					skip = append(skip, name)
-				}
-			}
-			cfg.SkipSettings = skip
-			if err := saveConfig(cfg); err != nil {
-				return err
-			}
-			done("Saved your choices")
-			return nil
-		},
-	}
 }

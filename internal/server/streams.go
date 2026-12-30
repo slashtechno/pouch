@@ -1,7 +1,8 @@
 package server
 
 // API operations that are WebSockets instead of JSON: the SSH tunnel, and
-// backing up, restoring and copying a box.
+// backing up, restoring and copying a box. (Building the box image is one
+// too; it is in image.go.)
 
 import (
 	"context"
@@ -119,7 +120,7 @@ func (s *Server) sendBackup(ctx context.Context, ws *websocket.Conn, b store.Box
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, u store.User) {
 	name := r.PathValue("name")
 	// Refuse what can be refused before receiving what may be gigabytes.
-	// restoreBox checks both again, when it is this person's turn.
+	// Both are checked again when the box is made.
 	err := s.checkNewBoxName(name)
 	if err == nil {
 		err = s.checkBoxLimit(u)

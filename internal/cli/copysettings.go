@@ -1,8 +1,8 @@
 package cli
 
 // Copying your coding agents' settings and skills, and your git name and
-// email, into a box: the copy-settings command, and the copy "pouch new"
-// makes. "pouch config" (config.go) chooses which settings are copied.
+// email, into a box: the copy-settings command, the copy "pouch new"
+// makes, and the config command, which chooses what is copied.
 
 import (
 	"archive/tar"
@@ -17,12 +17,14 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 )
 
 // agentSettings says which of one coding agent's files go into a box.
 // Paths are relative to the home folder, here and in the box.
 type agentSettings struct {
+	name  string // what "pouch config" calls it
 	paths []string
 	// instructions is the file the agent reads at the start of every
 	// session. A box keeps its own note for agents there, so the copy is
@@ -38,7 +40,8 @@ type agentSettings struct {
 // A new agent with an instructions file also needs a line in
 // image/dev-tools.sh.
 var copiedSettings = []agentSettings{
-	{ // Claude Code
+	{
+		name: "Claude Code",
 		paths: []string{
 			".claude/settings.json", ".claude/keybindings.json",
 			".claude/skills", ".claude/agents", ".claude/commands",
@@ -46,11 +49,13 @@ var copiedSettings = []agentSettings{
 		},
 		instructions: ".claude/CLAUDE.md",
 	},
-	{ // Codex
+	{
+		name:         "Codex",
 		paths:        []string{".codex/prompts", ".codex/skills"},
 		instructions: ".codex/AGENTS.md",
 	},
-	{ // Pi
+	{
+		name: "Pi",
 		paths: []string{
 			".pi/agent/settings.json", ".pi/agent/keybindings.json",
 			".pi/agent/skills", ".pi/agent/prompts",
@@ -59,9 +64,13 @@ var copiedSettings = []agentSettings{
 		instructions: ".pi/agent/AGENTS.md",
 	},
 	{ // The skills folder that Codex, Pi, OpenCode, Amp and Gemini share.
+		name:  "Shared skills",
 		paths: []string{".agents/skills"},
 	},
 }
+
+// gitIdentity is what "pouch config" calls your git name and email.
+const gitIdentity = "Git name and email"
 
 // boxNote is the note every box keeps for coding agents (see
 // image/files/AGENTS.md).
@@ -70,15 +79,17 @@ const boxNote = "/etc/pouch/AGENTS.md"
 func copySettingsCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "copy-settings <box>",
-		Short: "Copy your coding agents' settings and skills into a box",
-		Long: "Copies the settings, skills and instructions that Claude Code, Codex and\n" +
-			"Pi keep on this computer into a box, in place of what the box had.\n" +
+		Short: "Copy your git name and coding agent settings into a box",
+		Long: "Copies your git name and email, and the settings, skills and instructions\n" +
+			"that Claude Code, Codex and Pi keep on this computer. What the box had is\n" +
+			"replaced, except a git name or email it already has. Sign-ins and\n" +
+			"history are never copied.\n\n" +
 			"pouch new does this for a new box, and pouch config chooses what is\n" +
-			"copied. Sign-ins and history are never copied.\n\n" +
-			"A box where git has no name or email yet also gets yours.",
+			"copied.",
 		Example: "  pouch copy-settings shop",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
+		PreRunE: findBox,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := readConfig()
 			if err != nil {
@@ -90,9 +101,9 @@ func copySettingsCommand() *cobra.Command {
 			}
 			if found.nothing() {
 				if len(cfg.SkipSettings) > 0 {
-					return errors.New("there is nothing to copy: everything is unticked; choose with: pouch config")
+					return errors.New("there is nothing to copy; choose what is copied with: pouch config")
 				}
-				return errors.New("found no settings for Claude Code, Codex or Pi on this computer")
+				return errors.New("found no git name or email, and no settings for Claude Code, Codex or Pi, on this computer")
 			}
 			if err := copySettings(cmd.Context(), args[0], found); err != nil {
 				return err
@@ -104,6 +115,65 @@ func copySettingsCommand() *cobra.Command {
 				fmt.Println("  your git name and email, if the box had none")
 			}
 			done("Copied these settings into %s", args[0])
+			return nil
+		},
+	}
+}
+
+// configCommand is "pouch config". The answers are kept in config.json.
+func configCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "config",
+		Short: "Choose which of your settings are copied into boxes",
+		Long: "Asks which settings pouch copy-settings copies (your git name and email,\n" +
+			"and those of each coding agent), and whether pouch new copies them into\n" +
+			"every new box.",
+		Args:    argCount(0, 0),
+		GroupID: "boxes",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			names := []string{gitIdentity}
+			for _, agent := range copiedSettings {
+				names = append(names, agent.name)
+			}
+			if !interactive() {
+				return fmt.Errorf("this asks questions, so it needs a terminal. The answers are kept in %s: "+
+					"skip_settings, a list of any of %q, and skip_settings_in_new_boxes, true or false", configPath(), names)
+			}
+			cfg, err := readConfig()
+			if err != nil {
+				return err
+			}
+			var options []huh.Option[string]
+			for _, name := range names {
+				options = append(options, huh.NewOption(name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+			}
+			var chosen []string
+			intoNew := !cfg.SkipSettingsInNewBoxes
+			err = huh.NewForm(huh.NewGroup(
+				huh.NewMultiSelect[string]().Title("What should be copied into boxes?").
+					Description("Space ticks and unticks, Enter goes on.").
+					Options(options...).Value(&chosen).
+					Height(len(options)+2), // the title and description count too
+				huh.NewConfirm().Title("Copy it into every new box?").
+					Description("Either way, pouch copy-settings <box> copies it when you ask.").
+					Affirmative("Yes").Negative("No").Value(&intoNew),
+			)).Run()
+			if err != nil {
+				return err
+			}
+			// Read again: pouch login or pouch use in another terminal
+			// may have changed the file while the questions were open.
+			if cfg, err = readConfig(); err != nil {
+				return err
+			}
+			cfg.SkipSettingsInNewBoxes = !intoNew
+			cfg.SkipSettings = slices.DeleteFunc(names, func(name string) bool {
+				return slices.Contains(chosen, name)
+			})
+			if err := saveConfig(cfg); err != nil {
+				return err
+			}
+			done("Saved your choices")
 			return nil
 		},
 	}
@@ -123,11 +193,7 @@ func copySettingsIntoNew(ctx context.Context, box string) error {
 	if err := copySettings(ctx, box, found); err != nil {
 		return err
 	}
-	if len(found.all()) == 0 {
-		done("Gave %s your git name and email", box)
-		return nil
-	}
-	done("Copied your coding agents' settings into %s", box)
+	done("Copied your settings into %s", box)
 	return nil
 }
 
@@ -148,8 +214,8 @@ func (found foundSettings) nothing() bool {
 	return len(found.all()) == 0 && found.gitName == "" && found.gitEmail == ""
 }
 
-// findSettings looks in the home folder, leaving out the paths in skip
-// (the ones unticked in "pouch config"). Only what exists here is copied:
+// findSettings looks in the home folder, leaving out what skip names (what
+// was unticked in "pouch config"). Only what exists here is copied:
 // a folder this computer does not have is left alone in the box.
 func findSettings(skip []string) (foundSettings, error) {
 	var found foundSettings
@@ -159,9 +225,12 @@ func findSettings(skip []string) (foundSettings, error) {
 	}
 	wanted := func(name string) bool {
 		_, err := os.Stat(filepath.Join(home, name))
-		return err == nil && !slices.Contains(skip, name)
+		return err == nil
 	}
 	for _, agent := range copiedSettings {
+		if slices.Contains(skip, agent.name) {
+			continue
+		}
 		for _, name := range agent.paths {
 			if wanted(name) {
 				found.paths = append(found.paths, name)
@@ -176,10 +245,6 @@ func findSettings(skip []string) (foundSettings, error) {
 	}
 	return found, nil
 }
-
-// gitIdentity is how your git name and email are written in the list of
-// what "pouch config" has unticked, among the paths.
-const gitIdentity = "git name and email"
 
 // gitSetting reads one of your own git settings on this computer, or
 // returns nothing if it is not set or there is no git.
@@ -204,7 +269,7 @@ func copySettings(ctx context.Context, box string, found foundSettings) error {
 	packer := tar.NewWriter(&archive)
 	for _, name := range found.all() {
 		if err := pack(packer, home, name, 0); err != nil {
-			return fmt.Errorf("could not read your coding agents' settings: %w", err)
+			return fmt.Errorf("could not read your settings: %w", err)
 		}
 	}
 	// The script in the box looks for this last file, so that an upload
@@ -232,7 +297,7 @@ func copySettings(ctx context.Context, box string, found foundSettings) error {
 			if why == "" {
 				why = err.Error()
 			}
-			return fmt.Errorf("could not copy your coding agents' settings into %s: %s", box, why)
+			return fmt.Errorf("could not copy your settings into %s: %s", box, why)
 		}
 		return nil
 	})

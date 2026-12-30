@@ -59,14 +59,16 @@ func place() (s signIn, onServer bool, err error) {
 	return s, true, nil
 }
 
-// whereBoxesAre finishes the sentence "your boxes are …". It is called
-// after connect has succeeded, so place cannot fail here.
+// inUse is the server connect chose, or empty when the boxes are on this
+// computer.
+var inUse signIn
+
+// whereBoxesAre finishes the sentence "your boxes are …".
 func whereBoxesAre() string {
-	s, onServer, _ := place()
-	if !onServer {
+	if inUse.Server == "" {
 		return "on this computer"
 	}
-	return "on " + hostOf(s.Server)
+	return "on " + hostOf(inUse.Server)
 }
 
 // hostOf shortens https://pouch.example.dev to pouch.example.dev.
@@ -85,6 +87,7 @@ func connect() (*client.Client, error) {
 		return nil, err
 	}
 	if onServer {
+		inUse = s
 		return s.client(), nil
 	}
 	return connectLocal()

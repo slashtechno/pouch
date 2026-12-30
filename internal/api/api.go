@@ -107,12 +107,10 @@ type Status struct {
 	Version string `json:"version"`
 }
 
-// Image says how the image that new boxes start from is doing.
-// POST /api/image starts building it if need be; GET only looks.
+// Image says whether the image that new boxes start from has been built.
+// GET /api/image/build builds it.
 type Image struct {
-	State string `json:"state"` // one of the Image words below
-	// Why the last build failed, if it did. Asking again tries again.
-	Error string `json:"error,omitempty"`
+	Ready bool `json:"ready"`
 }
 
 // What Box.Status can say. Why a box is not running (stopped on purpose,
@@ -129,13 +127,6 @@ const (
 	Start   = "start"
 	Stop    = "stop"
 	Restart = "restart"
-)
-
-// What Image.State can say.
-const (
-	ImageReady    = "ready"
-	ImageBuilding = "building" // takes a few minutes
-	ImageMissing  = "missing"  // not built yet, or the last build failed
 )
 
 // Info describes the server to a signed-in client.

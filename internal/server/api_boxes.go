@@ -55,19 +55,13 @@ func (s *Server) handleDeleteBox(w http.ResponseWriter, r *http.Request, u store
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleStartBox(w http.ResponseWriter, r *http.Request, u store.User) {
-	s.setRunningAndAnswer(w, r, u, api.Start)
-}
-
-func (s *Server) handleStopBox(w http.ResponseWriter, r *http.Request, u store.User) {
-	s.setRunningAndAnswer(w, r, u, api.Stop)
-}
-
-func (s *Server) handleRestartBox(w http.ResponseWriter, r *http.Request, u store.User) {
-	s.setRunningAndAnswer(w, r, u, api.Restart)
-}
-
-func (s *Server) setRunningAndAnswer(w http.ResponseWriter, r *http.Request, u store.User, action string) {
+// handleSetRunning starts, stops or restarts a box.
+func (s *Server) handleSetRunning(w http.ResponseWriter, r *http.Request, u store.User) {
+	action := r.PathValue("action")
+	if action != api.Start && action != api.Stop && action != api.Restart {
+		writeError(w, refuse(http.StatusNotFound, "a box can start, stop or restart, not %s", action))
+		return
+	}
 	b, err := s.boxFor(u, r.PathValue("name"))
 	if err == nil {
 		err = s.setRunning(r.Context(), b, action)

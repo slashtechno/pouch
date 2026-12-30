@@ -49,8 +49,7 @@ func (s *Server) checkNewBoxName(name string) error {
 }
 
 // addBox records a new box, has createVM build its machine, and sets it
-// up. It is the shared path for new, copied and restored boxes. Its
-// callers hold the owner's lock (see lockOwner).
+// up. It is the shared path for new, copied and restored boxes.
 func (s *Server) addBox(ctx context.Context, owner store.User, name string, createVM func(vm.Spec) error) (store.Box, error) {
 	// A lock is a file named after the box, so the name has to be a
 	// proper one before it gets near lock.
@@ -145,15 +144,13 @@ func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
-	image, err := s.prepareImage(ctx)
+	ready, err := s.vm.HasImage(ctx, s.imageTag)
 	if err != nil {
 		return store.Box{}, err
 	}
-	if image.State != api.ImageReady {
-		return store.Box{}, refuse(http.StatusServiceUnavailable, "the box image is still being built, which takes a few minutes; try again shortly")
+	if !ready {
+		return store.Box{}, refuse(http.StatusServiceUnavailable, "the image new boxes start from is not built yet; pouch new builds it")
 	}
-	unlockOwner := s.lockOwner(owner)
-	defer unlockOwner()
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
 		return s.vm.Create(ctx, spec, s.imageTag)
 	})
@@ -162,7 +159,9 @@ func (s *Server) newBox(ctx context.Context, owner store.User, name string) (sto
 // recordNewBox checks that a new box may have this name and writes it
 // down. A box's name is also a web address, so this takes turns with
 // changes to apps (appsMu): otherwise a new box "shop-api" and an app at
-// shop-api, asked for at the same moment, could both be let through.
+// shop-api, asked for at the same moment, could both be let through. The
+// same turn-taking keeps two requests at once from both slipping under
+// the limit on boxes.
 func (s *Server) recordNewBox(owner store.User, name string) (store.Box, error) {
 	s.appsMu.Lock()
 	defer s.appsMu.Unlock()
@@ -190,15 +189,6 @@ func (s *Server) checkBoxLimit(owner store.User) error {
 	return nil
 }
 
-// lockOwner makes one person's new, copied and restored boxes take turns,
-// so two requests at once cannot both slip under the limit on boxes. It
-// is always the first lock taken: two requests that took their locks in
-// different orders could each end up waiting for the other, for ever.
-func (s *Server) lockOwner(owner store.User) (unlock func()) {
-	// The dot keeps this apart from every box's lock: names have no dots.
-	return s.lock("owner." + owner.Name)
-}
-
 // lockBox takes a box's lock and reads the box again, because it may
 // have changed while this request waited its turn: stopped, or deleted,
 // or deleted and its name taken by a new box.
@@ -215,13 +205,10 @@ func (s *Server) lockBox(b store.Box) (current store.Box, unlock func(), err err
 // copyBox makes a new box with the same disk as source. The source is
 // stopped for the moment the copy is taken, so the copy is consistent.
 func (s *Server) copyBox(ctx context.Context, owner store.User, source store.Box, name string) (store.Box, error) {
-	// Checked before anything is locked or stopped. Copying a box onto its
-	// own name would otherwise wait for ever on the lock taken just below.
-	if err := s.checkNewBoxName(name); err != nil {
-		return store.Box{}, err
+	if name == source.Name {
+		// It would wait for ever, on the lock taken just below.
+		return store.Box{}, refuse(http.StatusConflict, "a copy needs a name of its own")
 	}
-	unlockOwner := s.lockOwner(owner)
-	defer unlockOwner()
 	source, unlockSource, err := s.lockBox(source)
 	if err != nil {
 		return store.Box{}, err
@@ -253,8 +240,6 @@ func (s *Server) backupBox(ctx context.Context, b store.Box, path string) error 
 }
 
 func (s *Server) restoreBox(ctx context.Context, owner store.User, name, path string) (store.Box, error) {
-	unlockOwner := s.lockOwner(owner)
-	defer unlockOwner()
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
 		return s.vm.Import(ctx, path, spec)
 	})

@@ -1,10 +1,10 @@
 package api
 
-// How backup, restore and copy travel.
+// How backup, restore, copy and building the box image travel.
 //
 // They take minutes and backups are large, and a proxy in front of a
 // server (Cloudflare, for one) caps the size of an upload and gives up on
-// a request that stays silent. So each of the three is a WebSocket, as
+// a request that stays silent. So each of them is a WebSocket, as
 // "pouch ssh" is. An archive crosses it as binary messages. One text
 // message ends the exchange: a StreamResult from the server, or any text
 // from the CLI when its upload is complete.

@@ -23,6 +23,11 @@ pouch ssh shop
 pouch ssh shop docker ps
 ```
 
+A few letters of a box's name are enough: `pouch ssh sh`, or `pouch ssh
+psnl` for a box named personal. pouch says which box it took, and asks for
+more letters when it cannot tell. This works for your own boxes, in a
+terminal. Scripts, other people's boxes and `pouch rm` need the whole name.
+
 The prompt shows the box's name and the git branch, and `z` jumps to a
 folder you have been in before. For plain bash, delete their two lines at
 the end of the box's `~/.bashrc`.
@@ -55,12 +60,13 @@ pouch never sees it.
 Each agent is shown a short note when it starts, `/etc/pouch/AGENTS.md`,
 that explains the box to it.
 
-A new box also gets what Claude Code, Codex and Pi keep in your home folder
-to work your way: skills, commands, instructions, and Claude Code's and
-Pi's settings files. Sign-ins and history are never copied. `pouch
-copy-settings shop` sends them again after you change something, replacing
-what the box had, and `pouch config` chooses what is copied. The box also
-gets your git name and email, unless git there already has its own.
+A new box also gets your git name and email, and what Claude Code, Codex
+and Pi keep in your home folder to work your way: skills, commands,
+instructions, and Claude Code's and Pi's settings files. Sign-ins and
+history are never copied. `pouch copy-settings shop` sends it all again
+after you change something, replacing what the box had (but not a git name
+or email it already has). `pouch config` chooses what is copied, and
+`pouch new shop --no-settings` leaves it all out of one box.
 
 To skip signing in for every new project, set up one box the way you like
 it and copy it: `pouch cp base shop`.
