@@ -49,6 +49,8 @@ type Server struct {
 	tunnelsMu sync.Mutex
 	// appsMu makes changes to which app is at which address take turns.
 	appsMu sync.Mutex
+	// streams counts the copies, backups and restores in progress.
+	streams sync.WaitGroup
 	// stopping is set when the server is shutting down.
 	stopping     atomic.Bool
 	appTransport *http.Transport
@@ -165,11 +167,7 @@ func (s *Server) Run(ctx context.Context) error {
 	requestsDone := make(chan struct{})
 	go func() {
 		<-ctx.Done()
-		waitUpTo, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := httpServer.Shutdown(waitUpTo); err != nil {
-			httpServer.Close() // time is up: end what is still open
-		}
+		s.finishRequests(httpServer, 30*time.Second)
 		close(requestsDone)
 	}()
 	if err := httpServer.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
@@ -221,7 +219,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveApp(w, r, a)
 		return
 	}
-	if s.isAppHostname(host) {
+	if _, ok := s.appLabel(host); ok {
 		// An app's address with no app behind it, not pouch's own pages.
 		s.renderMessage(w, http.StatusNotFound, "There is no app at this address", "It may have been removed, or the address may be mistyped.")
 		return
@@ -229,16 +227,40 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.crossOrigin.Handler(s.mux).ServeHTTP(w, r)
 }
 
-// appHostname is the address under the app domain for a name: with the
+// appHostname is the address of a name under the app domain: with the
 // usual settings, "shop" gives shop.pouch.example.dev.
 func (s *Server) appHostname(name string) string {
-	return s.cfg.AppPrefix + name + "." + s.cfg.AppDomain
+	return name + "." + s.cfg.AppDomain
 }
 
-// isAppHostname reports whether a hostname is one that appHostname could
-// give, and so can only ever belong to an app.
-func (s *Server) isAppHostname(host string) bool {
-	return strings.HasPrefix(host, s.cfg.AppPrefix) && strings.HasSuffix(host, "."+s.cfg.AppDomain) && host != s.url.Hostname()
+// appLabel is the opposite of appHostname: the name that gives this
+// hostname. ok is false for a hostname outside the app domain, and for the
+// server's own, which is inside it when POUCH_APP_DOMAIN is a parent of
+// the server's hostname.
+func (s *Server) appLabel(host string) (label string, ok bool) {
+	label, ok = strings.CutSuffix(host, "."+s.cfg.AppDomain)
+	return label, ok && label != "" && host != s.url.Hostname()
+}
+
+// finishRequests stops taking new requests and gives those in progress,
+// such as a box being copied, some time to end.
+func (s *Server) finishRequests(httpServer *http.Server, upTo time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), upTo)
+	defer cancel()
+	if err := httpServer.Shutdown(ctx); err != nil {
+		httpServer.Close() // time is up: end what is still open
+	}
+	// Shutdown does not wait for WebSockets, so wait for those that are
+	// doing work. SSH connections are not: they end with their boxes.
+	streamsDone := make(chan struct{})
+	go func() {
+		s.streams.Wait()
+		close(streamsDone)
+	}()
+	select {
+	case <-streamsDone:
+	case <-ctx.Done():
+	}
 }
 
 // hostOnly drops the port from a Host header and lowercases the rest.

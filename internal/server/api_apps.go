@@ -85,10 +85,10 @@ var hostnamePattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.
 //
 // Under the server's app domain, a box owns its own name and anything
 // that starts with its name and a dash: the box "shop" may use
-// shop.example.dev and shop-api.example.dev (each after the app prefix,
-// if one is set). Any other address is a custom domain. Only admins may
-// add those, because whoever holds a hostname receives everything sent to
-// it, and the server cannot know which other names people use to reach it.
+// shop.example.dev and shop-api.example.dev. Any other address is a custom
+// domain. Only admins may add those, because whoever holds a hostname
+// receives everything sent to it, and the server cannot know which other
+// names people use to reach it.
 func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.ExposeRequest) error {
 	if in.Port < 1 || in.Port > 65535 {
 		return refuse(http.StatusUnprocessableEntity, "a port is a number from 1 to 65535")
@@ -103,12 +103,12 @@ func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.Exp
 		return refuse(http.StatusUnprocessableEntity, "the address %s is the pouch server itself", hostname)
 	}
 
-	if !s.isAppHostname(hostname) {
+	label, named := s.appLabel(hostname)
+	if !named {
 		if u.Role != api.Admin {
 			return refuse(http.StatusForbidden, "only admins can serve an app at an address that is not like %s", s.appHostname(b.Name))
 		}
 	} else {
-		label := strings.TrimSuffix(strings.TrimPrefix(hostname, s.cfg.AppPrefix), "."+s.cfg.AppDomain)
 		// One name only: shop-x.blog.example.dev would look like part of
 		// the box "blog".
 		if strings.Contains(label, ".") || (label != b.Name && !strings.HasPrefix(label, b.Name+"-")) {

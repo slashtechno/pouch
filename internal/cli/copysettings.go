@@ -1,8 +1,8 @@
 package cli
 
-// Copying your coding agents' settings and skills into a box: the
-// copy-settings command, and the copy "pouch new" makes. "pouch config"
-// (config.go) chooses what is copied.
+// Copying your coding agents' settings and skills, and your git name and
+// email, into a box: the copy-settings command, and the copy "pouch new"
+// makes. "pouch config" (config.go) chooses which settings are copied.
 
 import (
 	"archive/tar"
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -73,7 +74,8 @@ func copySettingsCommand() *cobra.Command {
 		Long: "Copies the settings, skills and instructions that Claude Code, Codex and\n" +
 			"Pi keep on this computer into a box, in place of what the box had.\n" +
 			"pouch new does this for a new box, and pouch config chooses what is\n" +
-			"copied. Sign-ins and history are never copied.",
+			"copied. Sign-ins and history are never copied.\n\n" +
+			"A box where git has no name or email yet also gets yours.",
 		Example: "  pouch copy-settings shop",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
@@ -86,7 +88,7 @@ func copySettingsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(found.all()) == 0 {
+			if found.nothing() {
 				if len(cfg.SkipSettings) > 0 {
 					return errors.New("there is nothing to copy: everything is unticked; choose with: pouch config")
 				}
@@ -97,6 +99,9 @@ func copySettingsCommand() *cobra.Command {
 			}
 			for _, name := range found.all() {
 				fmt.Println("  ~/" + name)
+			}
+			if found.gitName != "" || found.gitEmail != "" {
+				fmt.Println("  your git name and email, if the box had none")
 			}
 			done("Copied these settings into %s", args[0])
 			return nil
@@ -112,24 +117,35 @@ func copySettingsIntoNew(ctx context.Context, box string) error {
 		return err
 	}
 	found, err := findSettings(cfg.SkipSettings)
-	if err != nil || len(found.all()) == 0 {
+	if err != nil || found.nothing() {
 		return err
 	}
 	if err := copySettings(ctx, box, found); err != nil {
 		return err
 	}
+	if len(found.all()) == 0 {
+		done("Gave %s your git name and email", box)
+		return nil
+	}
 	done("Copied your coding agents' settings into %s", box)
 	return nil
 }
 
-// foundSettings is what this computer has of the paths in copiedSettings.
+// foundSettings is what this computer has of the paths in copiedSettings,
+// and who git says you are here. Either of the two may be empty.
 type foundSettings struct {
 	paths        []string
 	instructions []string
+	gitName      string
+	gitEmail     string
 }
 
 func (found foundSettings) all() []string {
 	return slices.Concat(found.paths, found.instructions)
+}
+
+func (found foundSettings) nothing() bool {
+	return len(found.all()) == 0 && found.gitName == "" && found.gitEmail == ""
 }
 
 // findSettings looks in the home folder, leaving out the paths in skip
@@ -155,7 +171,25 @@ func findSettings(skip []string) (foundSettings, error) {
 			found.instructions = append(found.instructions, agent.instructions)
 		}
 	}
+	if !slices.Contains(skip, gitIdentity) {
+		found.gitName, found.gitEmail = gitSetting("user.name"), gitSetting("user.email")
+	}
 	return found, nil
+}
+
+// gitIdentity is how your git name and email are written in the list of
+// what "pouch config" has unticked, among the paths.
+const gitIdentity = "git name and email"
+
+// gitSetting reads one of your own git settings on this computer, or
+// returns nothing if it is not set or there is no git.
+func gitSetting(name string) string {
+	// --includes: the setting may be in a file your .gitconfig includes.
+	value, err := exec.Command("git", "config", "--global", "--includes", name).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(value))
 }
 
 // copySettings copies what was found into a box.
@@ -273,7 +307,8 @@ func pack(packer *tar.Writer, home, name string, depth int) error {
 // only once everything has arrived.
 //
 // The paths come from copiedSettings, so they are safe to put in a shell
-// script as they are.
+// script as they are. The git name and email are a person's own words, so
+// they go through shellQuote.
 func unpackScript(found foundSettings) string {
 	lines := []string{
 		"set -e",
@@ -293,5 +328,21 @@ func unpackScript(found foundSettings) string {
 			// -T: never move into a folder that is already there.
 			fmt.Sprintf(`mv -T "$new/%s" %s`, name, name))
 	}
+	// A box that already has a name or email keeps it: someone may commit
+	// under another name there. Signing settings are left out on purpose,
+	// because signing in a box needs more than a setting (see the docs).
+	for _, setting := range [][2]string{{"user.name", found.gitName}, {"user.email", found.gitEmail}} {
+		name, value := setting[0], setting[1]
+		if value != "" {
+			lines = append(lines, fmt.Sprintf("git config --global --includes %s > /dev/null || git config --global %s %s", name, name, shellQuote(value)))
+		}
+	}
 	return strings.Join(lines, "\n")
+}
+
+// shellQuote writes a value so that a shell reads it as one word, exactly
+// as it is: in single quotes, with each single quote inside it closed,
+// escaped and reopened.
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }

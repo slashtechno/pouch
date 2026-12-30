@@ -14,7 +14,6 @@ package server
 // only token.
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -68,9 +67,7 @@ func StartLocal() (address, token string, stop func(), err error) {
 	httpServer := &http.Server{Handler: s}
 	go httpServer.Serve(listener)
 	stop = func() {
-		waitUpTo, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		httpServer.Shutdown(waitUpTo)
+		s.finishRequests(httpServer, time.Minute)
 		s.store.Close()
 	}
 	return cfg.URL, s.localToken, stop, nil

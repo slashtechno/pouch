@@ -50,20 +50,28 @@ pouch.example.dev` signs this computer out of that server.
 
 ### Behind a proxy you already run
 
-With Coolify, Traefik or a Cloudflare Tunnel, start only pouch (`docker
-compose up -d pouch`) and send every pouch hostname to its port 8080: put
-the container on your proxy's Docker network, or add `ports:
-["127.0.0.1:8080:8080"]` to the service. The proxy has to pass WebSockets
-through and keep the `Host` header.
+With Coolify, Traefik or a Cloudflare Tunnel, leave pouch's own Caddy out
+and send every pouch hostname to pouch's port 8080. If Caddy is already
+running, remove it first with `docker compose rm -sf caddy`. Then put this
+in `deploy/compose.override.yaml`, which Docker reads along with
+`compose.yaml`:
 
-If your proxy's certificate covers `*.example.dev` but not
-`*.pouch.example.dev` (Cloudflare's free one), add
-`POUCH_APP_DOMAIN=example.dev` to `.env` and point `*.example.dev` at
-pouch. Apps are then at `shop.example.dev`, or with
-`POUCH_APP_PREFIX=pouch-` at `pouch-shop.example.dev`. A proxy that limits
-upload size or request time can also break `pouch cp`, `backup` and
-`restore` of a big box. Run those against pouch's port 8080 on a private
-address, after `pouch login http://<that address>:8080`.
+```yaml
+services:
+  pouch:
+    ports: ["127.0.0.1:8080:8080"] # or join your proxy's Docker network
+  caddy:
+    profiles: [unused] # never started
+```
+
+The proxy has to pass WebSockets through and keep the `Host` header.
+
+Cloudflare's free certificate covers `*.example.dev` but not
+`*.pouch.example.dev`. Adding `POUCH_APP_DOMAIN=example.dev` to `.env` puts
+apps at `shop.example.dev` instead. Then either point `*.example.dev` at
+pouch, which lets a box take any name there that nothing else uses, or add
+a hostname for each app as you expose it. Pouch needs no setting per app:
+it goes by the hostname of each request.
 
 ## Apps
 

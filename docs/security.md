@@ -77,12 +77,14 @@ these too.
 ## Backups, copies and your own keys
 
 The settings `pouch new` copies into a box are files: a key written into
-one, or into a file one links to, goes with them.
+one, or into a file one links to, goes with them. So do your git name and
+email.
 
 A backup file contains everything in the box, including saved sign-ins. A
 copied or restored box gets a new SSH host key. That reset runs inside the
-box, so restore backups only from people you trust. On a server, restoring
-is for admins, because the server unpacks the file.
+box, so restore backups only from people you trust. A server unpacks an
+uploaded backup itself, outside any box, which is one of the ways it trusts
+its members.
 
 `pouch ssh -A` lets the box use your SSH and GPG keys while you are
 connected. The keys never leave your computer, but anything running in the

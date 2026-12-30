@@ -176,16 +176,25 @@ func (s *Server) recordNewBox(owner store.User, name string) (store.Box, error) 
 	if err := s.checkNewBoxName(name); err != nil {
 		return store.Box{}, err
 	}
-	if owner.Role != api.Admin {
-		owned, err := s.store.ListBoxes(owner.ID)
-		if err != nil {
-			return store.Box{}, err
-		}
-		if len(owned) >= s.cfg.MaxBoxes {
-			return store.Box{}, refuse(http.StatusForbidden, "you already have %d boxes, which is the limit on this server; delete one with: pouch rm <box>", len(owned))
-		}
+	if err := s.checkBoxLimit(owner); err != nil {
+		return store.Box{}, err
 	}
 	return s.store.CreateBox(name, owner.ID)
+}
+
+// checkBoxLimit says whether someone may have one more box.
+func (s *Server) checkBoxLimit(owner store.User) error {
+	if owner.Role == api.Admin {
+		return nil
+	}
+	owned, err := s.store.ListBoxes(owner.ID)
+	if err != nil {
+		return err
+	}
+	if len(owned) >= s.cfg.MaxBoxes {
+		return refuse(http.StatusForbidden, "you already have %d boxes, which is the limit on this server; delete one with: pouch rm <box>", len(owned))
+	}
+	return nil
 }
 
 // lockOwner makes one person's new, copied and restored boxes take turns,

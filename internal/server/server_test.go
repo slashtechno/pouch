@@ -5,6 +5,7 @@ package server
 // can sign in, who can open which app, and what a box is allowed to see.
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"net/http"
@@ -377,6 +378,38 @@ func TestStoppedBoxes(t *testing.T) {
 	}
 }
 
+func TestBackupRestoreAndCopy(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	_, alice := ts.signIn("alice", api.Member)
+	if _, err := alice.NewBox(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+
+	var backup bytes.Buffer
+	if err := alice.Backup(ctx, "shop", &backup); err != nil || backup.Len() == 0 {
+		t.Fatalf("alice could not back up her box: %v (%d bytes)", err, backup.Len())
+	}
+	if err := alice.Restore(ctx, "shop2", bytes.NewReader(backup.Bytes())); err != nil {
+		t.Errorf("alice could not restore her backup: %v", err)
+	}
+	if err := alice.DeleteBox(ctx, "shop2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.CopyBox(ctx, "shop", "shop2"); err != nil {
+		t.Errorf("alice could not copy her box: %v", err)
+	}
+	if err := alice.DeleteBox(ctx, "shop2"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A refusal part-way through an upload still has to say why.
+	ts.cfg.BoxDiskGB = 0
+	if err := alice.Restore(ctx, "shop2", bytes.NewReader(backup.Bytes())); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Errorf("a backup larger than a box gave %v", err)
+	}
+}
+
 func TestHostnameRules(t *testing.T) {
 	ts := newTestServer(t)
 	ctx := context.Background()
@@ -401,7 +434,7 @@ func TestHostnameRules(t *testing.T) {
 		"shop.pouch.test",      // the address alice's box gets by default
 		"pouch.test",           // the server itself
 		"anything.pouch.test",  // not named after his box
-		"blog.evil.pouch.test", // more than one label under the app domain
+		"blog.evil.pouch.test", // more than one part where the name goes
 		"blog-x.shop.pouch.test",
 		"bobs-blog.example.org", // a domain of his own: admins only
 		"not a hostname",
@@ -415,34 +448,6 @@ func TestHostnameRules(t *testing.T) {
 	}
 	if err := expose(bob, "blog.pouch.test", "shop"); err == nil {
 		t.Error("bob exposed a box he does not own")
-	}
-}
-
-func TestAppPrefix(t *testing.T) {
-	ts := newTestServer(t)
-	ts.cfg.AppPrefix = "pouch-" // POUCH_APP_PREFIX
-	ctx := context.Background()
-	_, bob := ts.signIn("bob", api.Member)
-	if _, err := bob.NewBox(ctx, "blog"); err != nil {
-		t.Fatal(err)
-	}
-
-	expose := func(hostname string) error {
-		_, err := bob.Expose(ctx, hostname, api.ExposeRequest{Box: "blog", Port: 80, Visibility: api.Public})
-		return err
-	}
-	for _, allowed := range []string{"pouch-blog.pouch.test", "pouch-blog-api.pouch.test"} {
-		if err := expose(allowed); err != nil {
-			t.Errorf("bob could not use %s: %v", allowed, err)
-		}
-	}
-	for _, refused := range []string{
-		"blog.pouch.test",       // without the prefix it is a custom domain: admins only
-		"pouch-shop.pouch.test", // not named after his box
-	} {
-		if err := expose(refused); err == nil {
-			t.Errorf("bob was allowed to use %q", refused)
-		}
 	}
 }
 

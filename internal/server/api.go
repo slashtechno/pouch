@@ -43,10 +43,10 @@ func (s *Server) registerAPI() {
 	s.mux.HandleFunc("POST /api/boxes/{name}/start", s.signedIn(s.handleStartBox))
 	s.mux.HandleFunc("POST /api/boxes/{name}/stop", s.signedIn(s.handleStopBox))
 	s.mux.HandleFunc("POST /api/boxes/{name}/restart", s.signedIn(s.handleRestartBox))
-	s.mux.HandleFunc("POST /api/boxes/{name}/copy", s.signedIn(s.handleCopyBox))
+	s.mux.HandleFunc("GET /api/boxes/{name}/copy", s.signedIn(s.handleCopyBox))
 	s.mux.HandleFunc("GET /api/boxes/{name}/ssh", s.signedIn(s.handleSSH))
 	s.mux.HandleFunc("GET /api/boxes/{name}/backup", s.signedIn(s.handleBackup))
-	s.mux.HandleFunc("POST /api/boxes/{name}/restore", s.signedIn(s.handleRestore))
+	s.mux.HandleFunc("GET /api/boxes/{name}/restore", s.signedIn(s.handleRestore))
 
 	s.mux.HandleFunc("GET /api/apps", s.signedIn(s.handleListApps))
 	s.mux.HandleFunc("PUT /api/apps/{hostname}", s.signedIn(s.handleExpose))
@@ -234,7 +234,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u store.Us
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) {
-	writeJSON(w, http.StatusOK, api.Info{User: toAPIUser(u), AppPrefix: s.cfg.AppPrefix, AppDomain: s.cfg.AppDomain})
+	writeJSON(w, http.StatusOK, api.Info{User: toAPIUser(u), AppDomain: s.cfg.AppDomain})
 }
 
 // handleAddSSHKey lets one more SSH key into the user's boxes.

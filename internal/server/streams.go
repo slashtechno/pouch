@@ -1,15 +1,18 @@
 package server
 
-// API operations that carry raw streams instead of JSON: the SSH tunnel,
-// box backups and restores.
+// API operations that are WebSockets instead of JSON: the SSH tunnel, and
+// backing up, restoring and copying a box.
 
 import (
-	"fmt"
+	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -74,89 +77,193 @@ func (s *Server) closeTunnels(userID int64) {
 	}
 }
 
-// handleBackup sends a box's disk as one archive file. The box is stopped
-// for the moment the archive is made.
+// handleBackup sends a box's disk as one archive. The box is stopped for
+// the moment the archive is made.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, u store.User) {
 	b, err := s.boxFor(u, r.PathValue("name"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	path, err := s.transferPath()
-	if err != nil {
-		writeError(w, err)
+	ws, done := s.openStream(w, r)
+	if ws == nil {
 		return
 	}
-	defer os.Remove(path)
-	if err := s.backupBox(r.Context(), b, path); err != nil {
-		writeError(w, err)
-		return
+	defer done()
+	ctx := keepAwake(r.Context(), ws)
+	sendResult(ws, s.sendBackup(ctx, ws, b))
+}
+
+func (s *Server) sendBackup(ctx context.Context, ws *websocket.Conn, b store.Box) error {
+	path, err := s.transferPath()
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(path))
+	if err := s.backupBox(ctx, b, path); err != nil {
+		return err
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		writeError(w, err)
-		return
+		return err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err == nil {
-		w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
-	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	io.Copy(w, file)
+	return api.SendArchive(ctx, ws, file)
 }
 
 // handleRestore makes a new box from an uploaded backup.
 //
-// Admins only: the archive is unpacked by the VM tool on the server
-// itself, outside any box, so it has to come from someone trusted.
+// The archive is unpacked by the VM tool on the server itself, outside any
+// box. Members are trusted that far. If that ever has to change, this is
+// the place to check the archive or the person.
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, u store.User) {
 	name := r.PathValue("name")
-	if u.Role != api.Admin {
-		writeError(w, refuse(http.StatusForbidden, "only admins can restore a backup, because the server itself unpacks the file"))
-		return
+	// Refuse what can be refused before receiving what may be gigabytes.
+	// restoreBox checks both again, when it is this person's turn.
+	err := s.checkNewBoxName(name)
+	if err == nil {
+		err = s.checkBoxLimit(u)
 	}
-	// Refuse a bad name before receiving what may be gigabytes.
-	if err := s.checkNewBoxName(name); err != nil {
+	if err != nil {
 		writeError(w, err)
 		return
 	}
+	ws, done := s.openStream(w, r)
+	if ws == nil {
+		return
+	}
+	defer done()
+	sendResult(ws, s.receiveRestore(r.Context(), ws, u, name))
+}
+
+func (s *Server) receiveRestore(ctx context.Context, ws *websocket.Conn, u store.User, name string) error {
 	path, err := s.transferPath()
 	if err != nil {
-		writeError(w, err)
-		return
+		return err
 	}
-	defer os.Remove(path)
+	defer os.RemoveAll(filepath.Dir(path))
 	file, err := os.Create(path)
 	if err != nil {
-		writeError(w, err)
-		return
+		return err
 	}
-	_, err = io.Copy(file, r.Body)
+	// A backup this server could hold as a box is no larger than a box.
+	limit := &atMost{to: file, left: int64(s.cfg.BoxDiskGB) << 30}
+	_, err = api.ReceiveArchive(ctx, ws, limit)
 	file.Close()
 	if err != nil {
-		writeError(w, fmt.Errorf("the upload was cut short: %w", err))
-		return
+		return err
 	}
-	if _, err := s.restoreBox(r.Context(), u, name, path); err != nil {
-		log.Printf("restore of %s failed: %v", name, err)
+	// The upload kept the connection busy. Unpacking is silent.
+	ctx = keepAwake(ctx, ws)
+	_, err = s.restoreBox(ctx, u, name, path)
+	return err
+}
+
+// atMost passes on what is written to it, up to a number of bytes.
+type atMost struct {
+	to   io.Writer
+	left int64
+}
+
+func (a *atMost) Write(part []byte) (int, error) {
+	a.left -= int64(len(part))
+	if a.left < 0 {
+		return 0, refuse(http.StatusRequestEntityTooLarge, "that backup is larger than a box's disk on this server")
+	}
+	return a.to.Write(part)
+}
+
+// handleCopyBox makes a new box, named by ?to=, from a copy of another.
+func (s *Server) handleCopyBox(w http.ResponseWriter, r *http.Request, u store.User) {
+	source, err := s.boxFor(u, r.PathValue("name"))
+	if err == nil {
+		err = s.checkNewBoxName(r.URL.Query().Get("to"))
+	}
+	if err == nil {
+		err = s.checkBoxLimit(u)
+	}
+	if err != nil {
 		writeError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	ws, done := s.openStream(w, r)
+	if ws == nil {
+		return
+	}
+	defer done()
+	ctx := keepAwake(r.Context(), ws)
+	_, err = s.copyBox(ctx, u, source, r.URL.Query().Get("to"))
+	sendResult(ws, err)
+}
+
+// openStream turns a request into a WebSocket (see internal/api/stream.go
+// for why and for what is sent on it). Anything that should be refused
+// with an ordinary error has to be refused before this. ws is nil when the
+// request could not be turned into one. Otherwise call done at the end:
+// until then, a server that is shutting down waits (see finishRequests).
+func (s *Server) openStream(w http.ResponseWriter, r *http.Request) (ws *websocket.Conn, done func()) {
+	// Counted before the server lets go of the connection, so that a
+	// shutdown at this very moment still waits.
+	s.streams.Add(1)
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		s.streams.Done()
+		return nil, nil // Accept has already answered
+	}
+	return ws, func() {
+		ws.CloseNow()
+		s.streams.Done()
+	}
+}
+
+// keepAwake sends a ping every half minute, so that a proxy does not take
+// a long silence for a dead connection and close it. Call it once nothing
+// more is expected from the other side. The context it returns ends when
+// the other side goes away, which stops the work being done for it.
+func keepAwake(ctx context.Context, ws *websocket.Conn) context.Context {
+	ctx = ws.CloseRead(ctx) // also reads the answers to the pings
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+				ws.Ping(ctx)
+			}
+		}
+	}()
+	return ctx
+}
+
+// sendResult ends a stream by telling the other side how it went.
+func sendResult(ws *websocket.Conn, err error) {
+	var result api.StreamResult
+	if err != nil {
+		result.Error = err.Error()
+		var refused refusal
+		if !errors.As(err, &refused) {
+			log.Printf("error: %v", err)
+		}
+	}
+	message, _ := json.Marshal(result)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws.Write(ctx, websocket.MessageText, message)
+	ws.Close(websocket.StatusNormalClosure, "")
 }
 
 func (s *Server) transfersDir() string { return filepath.Join(s.cfg.DataDir, "transfers") }
 
-// transferPath is a fresh file name for a backup on its way in or out.
+// transferPath is a file name for a backup on its way in or out, in a new
+// folder of its own. Remove the folder afterwards, not just the file: when
+// it is interrupted, the VM tool leaves an unfinished file beside it.
 func (s *Server) transferPath() (string, error) {
 	if err := os.MkdirAll(s.transfersDir(), 0o700); err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(s.transfersDir(), "box-*.pouchbox")
+	folder, err := os.MkdirTemp(s.transfersDir(), "box-*")
 	if err != nil {
 		return "", err
 	}
-	file.Close()
-	os.Remove(file.Name()) // the VM tool wants to create the file itself
-	return file.Name(), nil
+	return filepath.Join(folder, "box.pouchbox"), nil
 }

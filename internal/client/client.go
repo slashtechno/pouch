@@ -168,46 +168,94 @@ func (c *Client) BoxAction(ctx context.Context, name, action string) (api.Box, e
 	return out, err
 }
 
-func (c *Client) CopyBox(ctx context.Context, source, name string) (api.Box, error) {
-	var out api.Box
-	err := c.call(ctx, "POST", "/boxes/"+url.PathEscape(source)+"/copy", api.NewBoxRequest{Name: name}, &out)
-	return out, err
+// CopyBox makes a new box from a copy of another.
+func (c *Client) CopyBox(ctx context.Context, source, name string) error {
+	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(source)+"/copy?to="+url.QueryEscape(name))
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	return result(ctx, ws, io.Discard)
 }
 
-// Backup downloads a box's disk as an archive. The caller closes the
-// returned reader.
-func (c *Client) Backup(ctx context.Context, name string) (archive io.ReadCloser, err error) {
-	resp, err := c.request(ctx, "GET", "/boxes/"+url.PathEscape(name)+"/backup", nil, "")
+// Backup downloads a box's disk as an archive, into archive.
+func (c *Client) Backup(ctx context.Context, name string, archive io.Writer) error {
+	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(name)+"/backup")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return resp.Body, nil
+	defer ws.CloseNow()
+	return result(ctx, ws, archive)
 }
 
 // Restore uploads an archive made by Backup as a new box.
 func (c *Client) Restore(ctx context.Context, name string, archive io.Reader) error {
-	resp, err := c.request(ctx, "POST", "/boxes/"+url.PathEscape(name)+"/restore", archive, "application/octet-stream")
+	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(name)+"/restore")
 	if err != nil {
 		return err
 	}
-	return resp.Body.Close()
+	defer ws.CloseNow()
+	// Send while listening, because the server may refuse part-way (the
+	// backup is too large, its disk is full) and say why.
+	sending, stopSending := context.WithCancel(ctx)
+	defer stopSending()
+	go func() {
+		err := api.SendArchive(sending, ws, archive)
+		if err == nil {
+			err = ws.Write(sending, websocket.MessageText, []byte("complete"))
+		}
+		if err != nil {
+			ws.CloseNow() // so that result, below, stops waiting
+		}
+	}()
+	return result(ctx, ws, io.Discard)
 }
 
 // Tunnel opens a connection to a box's SSH server through the pouch
 // server.
 func (c *Client) Tunnel(ctx context.Context, name string) (net.Conn, error) {
+	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(name)+"/ssh")
+	if err != nil {
+		return nil, err
+	}
+	ws.SetReadLimit(-1) // SSH decides its own packet sizes
+	return websocket.NetConn(ctx, ws, websocket.MessageBinary), nil
+}
+
+// stream opens a WebSocket to the server: for SSH, and for the long
+// operations described in internal/api/stream.go.
+func (c *Client) stream(ctx context.Context, path string) (*websocket.Conn, error) {
 	// http://… becomes ws://… and https://… becomes wss://…
-	address := "ws" + strings.TrimPrefix(c.Server, "http") + "/api/boxes/" + url.PathEscape(name) + "/ssh"
+	address := "ws" + strings.TrimPrefix(c.Server, "http") + "/api" + path
 	header := http.Header{"Authorization": {"Bearer " + c.Token}}
 	ws, resp, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		if resp != nil && resp.StatusCode >= 400 {
 			return nil, readError(resp)
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // cancelled, for example with Ctrl-C
+		}
 		return nil, c.unreachable(err)
 	}
-	ws.SetReadLimit(-1) // SSH decides its own packet sizes
-	return websocket.NetConn(ctx, ws, websocket.MessageBinary), nil
+	return ws, nil
+}
+
+// result waits for the server to say how a long operation went. Any
+// archive it sends first is written to archive.
+func result(ctx context.Context, ws *websocket.Conn, archive io.Writer) error {
+	last, err := api.ReceiveArchive(ctx, ws, archive)
+	if err != nil {
+		return lost(ctx, err)
+	}
+	var reply api.StreamResult
+	if err := json.Unmarshal(last, &reply); err != nil {
+		return fmt.Errorf("the server's answer was not understood: %w", err)
+	}
+	if reply.Error != "" {
+		return errors.New(reply.Error)
+	}
+	return nil
 }
 
 // ---- apps ----
@@ -252,4 +300,12 @@ func (c *Client) ResetUser(ctx context.Context, name string) (api.InviteLink, er
 
 func (c *Client) DeleteUser(ctx context.Context, name string) error {
 	return c.call(ctx, "DELETE", "/users/"+url.PathEscape(name), nil, nil)
+}
+
+// lost explains a stream that ended early.
+func lost(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err() // cancelled, for example with Ctrl-C
+	}
+	return fmt.Errorf("the connection to the server was lost before it finished: %w", err)
 }

@@ -3,3 +3,4 @@
 *.pouchbox.part
 .DS_Store
 deploy/.env
+deploy/compose.override.yaml

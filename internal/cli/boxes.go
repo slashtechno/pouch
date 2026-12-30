@@ -6,7 +6,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,7 +185,7 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			err = working(cmd.Context(), "Copying "+source+" to "+name+"…", func(ctx context.Context) error {
-				_, err := c.CopyBox(ctx, source, name)
+				err := c.CopyBox(ctx, source, name)
 				return err
 			})
 			if err != nil {
@@ -243,7 +242,6 @@ func boxCommands() []*cobra.Command {
 	restore := &cobra.Command{
 		Use:     "restore <file> <new name>",
 		Short:   "Create a box from a backup file",
-		Long:    "On a server, only admins can restore, because the server itself unpacks\nthe file.",
 		Args:    argCount(2, 2),
 		GroupID: "boxes",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -310,11 +308,6 @@ func runningCommand(action, doing, result string) *cobra.Command {
 
 // downloadBackup saves a box's backup to a file and returns its size.
 func downloadBackup(ctx context.Context, c *client.Client, box, path string) (size int64, err error) {
-	archive, err := c.Backup(ctx, box)
-	if err != nil {
-		return 0, err
-	}
-	defer archive.Close()
 	// Write beside the target and rename at the end, so a failed download
 	// never leaves a file that looks like a backup.
 	partial := path + ".part"
@@ -322,13 +315,16 @@ func downloadBackup(ctx context.Context, c *client.Client, box, path string) (si
 	if err != nil {
 		return 0, err
 	}
-	size, err = io.Copy(file, archive)
+	err = c.Backup(ctx, box, file)
+	if info, statErr := file.Stat(); statErr == nil {
+		size = info.Size()
+	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		os.Remove(partial)
-		return 0, fmt.Errorf("the backup was cut short: %w", err)
+		return 0, err
 	}
 	return size, os.Rename(partial, path)
 }

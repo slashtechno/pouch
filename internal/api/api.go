@@ -136,9 +136,7 @@ const (
 // Info describes the server to a signed-in client.
 type Info struct {
 	User User `json:"user"`
-	// A box's app is served at <prefix><box>.<domain>. The prefix is
-	// usually empty.
-	AppPrefix string `json:"app_prefix"`
+	// A box's app is served at <box>.<this>.
 	AppDomain string `json:"app_domain"`
 }
 

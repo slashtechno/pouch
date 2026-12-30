@@ -78,7 +78,7 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `internal/cli` | the commands: what you type and what gets printed |
 | `internal/client` | one method per API request |
 | `internal/api` | the shapes of requests and replies |
-| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
+| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH, backup, restore and copy), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
 | `internal/store` | every SQL statement, and the migrations |
 | `internal/vm` | starting and stopping virtual machines |
 | `internal/paths` | where pouch keeps its files on a computer |

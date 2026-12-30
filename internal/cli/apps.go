@@ -63,7 +63,7 @@ func appCommands() []*cobra.Command {
 				if as != "" {
 					label += "-" + as
 				}
-				hostname = me.AppPrefix + label + "." + me.AppDomain
+				hostname = label + "." + me.AppDomain
 			}
 			app, err := c.Expose(cmd.Context(), hostname, api.ExposeRequest{Box: box, Port: port, Visibility: visibility})
 			if err != nil {
@@ -100,7 +100,7 @@ func appCommands() []*cobra.Command {
 				if err != nil {
 					return err
 				}
-				hostname = me.AppPrefix + hostname + "." + me.AppDomain
+				hostname += "." + me.AppDomain
 			}
 			if err := c.Unexpose(cmd.Context(), hostname); err != nil {
 				return err

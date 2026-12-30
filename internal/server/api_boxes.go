@@ -79,25 +79,6 @@ func (s *Server) setRunningAndAnswer(w http.ResponseWriter, r *http.Request, u s
 	s.writeBox(w, r, b, http.StatusOK)
 }
 
-func (s *Server) handleCopyBox(w http.ResponseWriter, r *http.Request, u store.User) {
-	var in api.NewBoxRequest
-	if err := readJSON(w, r, &in); err != nil {
-		writeError(w, err)
-		return
-	}
-	source, err := s.boxFor(u, r.PathValue("name"))
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	b, err := s.copyBox(r.Context(), u, source, in.Name)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	s.writeBox(w, r, b, http.StatusCreated)
-}
-
 func (s *Server) listBoxes(ctx context.Context, u store.User) ([]api.Box, error) {
 	boxes, err := s.store.ListBoxes(scope(u))
 	if err != nil {

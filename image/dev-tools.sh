@@ -28,7 +28,7 @@ BASHRC
 # Coding agents read a note from their own folder when they start. Every
 # one of these points at the same note, which explains where the agent is
 # and how this box works. "pouch copy-settings" puts a person's own
-# instructions in front of the note (internal/cli/agentsettings.go).
+# instructions in front of the note (internal/cli/copysettings.go).
 mkdir -p ~/.claude ~/.codex ~/.gemini ~/.config/opencode ~/.config/amp ~/.pi/agent
 ln -s /etc/pouch/AGENTS.md ~/.claude/CLAUDE.md
 ln -s /etc/pouch/AGENTS.md ~/.codex/AGENTS.md

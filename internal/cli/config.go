@@ -34,7 +34,7 @@ type config struct {
 	Servers []signIn `json:"servers"`
 
 	// What "pouch config" chose about copying coding agents' settings
-	// into boxes (see agentsettings.go). Both are empty until someone
+	// into boxes (see copysettings.go). Both are empty until someone
 	// chooses otherwise, which means: copy everything, into every new box.
 	SkipSettings           []string `json:"skip_settings,omitempty"`
 	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
@@ -160,9 +160,17 @@ func configCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			offered := found.all()
+			if found.gitName != "" || found.gitEmail != "" {
+				offered = append(offered, gitIdentity)
+			}
 			var options []huh.Option[string]
-			for _, name := range found.all() {
-				options = append(options, huh.NewOption("~/"+name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+			for _, name := range offered {
+				label := "~/" + name
+				if name == gitIdentity {
+					label = "your git name and email, for boxes that have none"
+				}
+				options = append(options, huh.NewOption(label, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
 			}
 			var chosen []string
 			intoNew := !cfg.SkipSettingsInNewBoxes
@@ -189,11 +197,11 @@ func configCommand() *cobra.Command {
 			// right now, stays as it was.
 			var skip []string
 			for _, name := range cfg.SkipSettings {
-				if !slices.Contains(found.all(), name) {
+				if !slices.Contains(offered, name) {
 					skip = append(skip, name)
 				}
 			}
-			for _, name := range found.all() {
+			for _, name := range offered {
 				if !slices.Contains(chosen, name) {
 					skip = append(skip, name)
 				}

@@ -59,7 +59,8 @@ A new box also gets what Claude Code, Codex and Pi keep in your home folder
 to work your way: skills, commands, instructions, and Claude Code's and
 Pi's settings files. Sign-ins and history are never copied. `pouch
 copy-settings shop` sends them again after you change something, replacing
-what the box had, and `pouch config` chooses what is copied.
+what the box had, and `pouch config` chooses what is copied. The box also
+gets your git name and email, unless git there already has its own.
 
 To skip signing in for every new project, set up one box the way you like
 it and copy it: `pouch cp base shop`.
@@ -113,13 +114,15 @@ dev@shop:~$ git clone git@github.com:you/project.git
 Anything running in the box can use your keys during that time, so use
 `-A` with boxes whose contents you trust.
 
-To sign commits, the box has to know which key is yours. With GPG, give
-gpg in the box the public half of your key and tell git to sign with it.
-On your own computer:
+To sign commits, the box has to know which key is yours. With GPG,
+give gpg in the box the public half of your key and tell git to sign with
+it. On your own computer, with the key ID that `git config user.signingkey`
+shows there:
 
 ```sh
-gpg --export you@example.com | pouch ssh shop gpg --import
-pouch ssh shop git config --global user.signingkey you@example.com
+gpg --export 3AA5C34371567BD2 | pouch ssh shop gpg --import
+pouch ssh shop git config --global user.signingkey 3AA5C34371567BD2
+pouch ssh shop git config --global commit.gpgsign true
 ```
 
 With an SSH key, inside the box while connected with `-A`:
@@ -127,9 +130,12 @@ With an SSH key, inside the box while connected with `-A`:
 ```sh
 dev@shop:~$ git config --global gpg.format ssh
 dev@shop:~$ git config --global user.signingkey "key::$(ssh-add -L | head -n 1)"
+dev@shop:~$ git config --global commit.gpgsign true
 ```
 
-Then `git commit -S` signs as you while you are connected with `-A`.
+Every commit in the box is then signed as you. The last line makes a
+commit fail when you are not connected with `-A`, so that none goes
+unsigned by accident.
 
 If you would rather not forward keys, `gh auth login` in the box makes git
 work over HTTPS instead.
@@ -144,7 +150,7 @@ pouch restore shop-2026-01-31.pouchbox shop3
 
 The box stops for a moment while a copy or backup is taken. A backup holds
 everything in the box, including any sign-ins saved there, so keep it as
-safe as you would keep those. On a server, only admins can restore one.
+safe as you would keep those.
 
 ## Changing, upgrading and removing pouch
 
