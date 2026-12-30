@@ -45,10 +45,10 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - What goes into a box is the `image/` folder: `setup.sh` and the files it
   copies. Prefer editing those to adding provisioning code in Go. Keep the
   shell plain: a list of commands a beginner can read top to bottom.
-- Documentation is the README and three pages in `docs/`. The VM tool,
-  microsandbox, was chosen after trying it on a Mac and a Raspberry Pi 5:
-  it runs inside a container given `/dev/kvm`, boots systemd, and its
-  `msb` command does everything pouch needs without cgo. Write it the way
+- The VM tool, microsandbox, was chosen after trying it on a Mac and a
+  Raspberry Pi 5: it runs inside a container given `/dev/kvm`, boots
+  systemd, and its `msb` command does everything pouch needs without cgo.
+- Documentation is the README and three pages in `docs/`. Write it the way
   you would explain it to a friend: short, in order of what they need
   first, without a heading or a table for every thought. Add a page only
   for a new kind of reader. When behaviour changes, change the page that

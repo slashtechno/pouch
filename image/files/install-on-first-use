@@ -2,14 +2,14 @@
 # Stands in for a coding agent that is not installed yet.
 #
 # setup.sh links this script under the names claude, codex, opencode,
-# gemini and amp. Typing one of those names runs this, which installs the
+# gemini, amp and pi. Typing one of those names runs this, which installs the
 # real tool and starts it. From then on the real tool is found first,
 # because mise's folder comes earlier in PATH than this script's.
 tool=$(basename "$0")
 
 echo "Installing $tool. This happens once."
 if ! mise use -g -y "$tool"; then
-  echo "Could not install $tool. Try again with: box add $tool"
+  echo "Could not install $tool. Try again with: mise use -g $tool"
   exit 1
 fi
 exec "$HOME/.local/share/mise/shims/$tool" "$@"

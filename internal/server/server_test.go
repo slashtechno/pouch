@@ -29,7 +29,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	s, err := New(Config{
 		DataDir: t.TempDir(), URL: "http://pouch.test", AppDomain: "pouch.test",
-		VM: "fake", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2, SSHPortBase: 22000,
+		VM: "fake", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -262,9 +262,9 @@ func TestAppVisibility(t *testing.T) {
 	root, _ := ts.signIn("root", api.Admin)
 
 	// The "app in the box" reports what reached it.
-	var gotCookie, gotUser string
+	var gotCookie, gotUser, gotToken string
 	box := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotCookie, gotUser = r.Header.Get("Cookie"), r.Header.Get("X-Pouch-User")
+		gotCookie, gotUser, gotToken = r.Header.Get("Cookie"), r.Header.Get("X-Pouch-User"), r.Header.Get("Authorization")
 		w.Write([]byte("hello from the box"))
 	}))
 	defer box.Close()
@@ -302,12 +302,17 @@ func TestAppVisibility(t *testing.T) {
 	resp := ts.get(host, "/", map[string]string{
 		"Cookie":       ts.appCookieFor(alice, host) + "; theme=dark",
 		"X-Pouch-User": "root",
+		// A pouch command pointed at the app's address by mistake.
+		"Authorization": "Bearer pouch_token_secret",
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the owner got %d from her own app", resp.StatusCode)
 	}
 	if strings.Contains(gotCookie, appCookie) {
 		t.Errorf("the box received pouch's cookie: %q", gotCookie)
+	}
+	if gotToken != "" {
+		t.Errorf("the box received a pouch token: %q", gotToken)
 	}
 	if !strings.Contains(gotCookie, "theme=dark") {
 		t.Errorf("the box lost the app's own cookie: %q", gotCookie)
@@ -328,6 +333,47 @@ func TestAppVisibility(t *testing.T) {
 	}
 	if gotUser != "" {
 		t.Errorf("a stranger could claim to be %q", gotUser)
+	}
+}
+
+func TestStoppedBoxes(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	_, alice := ts.signIn("alice", api.Member)
+	if _, err := alice.NewBox(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	const host = "shop.pouch.test"
+	if _, err := alice.Expose(ctx, host, api.ExposeRequest{Box: "shop", Port: 3000, Visibility: api.Public}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.BoxAction(ctx, "shop", api.Stop); err != nil {
+		t.Fatal(err)
+	}
+	status := func() string {
+		t.Helper()
+		b, err := alice.Box(ctx, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.Status
+	}
+
+	// A visitor to its app must not start a box its owner stopped.
+	if resp := ts.get(host, "/", nil); resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("a visitor to a stopped box's app got %d, want 502", resp.StatusCode)
+	}
+	if status() != api.BoxStopped {
+		t.Errorf("a visitor to its app left the box %s, want it still stopped", status())
+	}
+
+	// Its owner connecting over SSH does. (The connection itself fails
+	// here: a pretend box has nothing to connect to.)
+	if conn, err := alice.Tunnel(ctx, "shop"); err == nil {
+		conn.Close()
+	}
+	if status() != api.BoxRunning {
+		t.Errorf("connecting over SSH left the box %s, want it running", status())
 	}
 }
 
@@ -369,6 +415,34 @@ func TestHostnameRules(t *testing.T) {
 	}
 	if err := expose(bob, "blog.pouch.test", "shop"); err == nil {
 		t.Error("bob exposed a box he does not own")
+	}
+}
+
+func TestAppPrefix(t *testing.T) {
+	ts := newTestServer(t)
+	ts.cfg.AppPrefix = "pouch-" // POUCH_APP_PREFIX
+	ctx := context.Background()
+	_, bob := ts.signIn("bob", api.Member)
+	if _, err := bob.NewBox(ctx, "blog"); err != nil {
+		t.Fatal(err)
+	}
+
+	expose := func(hostname string) error {
+		_, err := bob.Expose(ctx, hostname, api.ExposeRequest{Box: "blog", Port: 80, Visibility: api.Public})
+		return err
+	}
+	for _, allowed := range []string{"pouch-blog.pouch.test", "pouch-blog-api.pouch.test"} {
+		if err := expose(allowed); err != nil {
+			t.Errorf("bob could not use %s: %v", allowed, err)
+		}
+	}
+	for _, refused := range []string{
+		"blog.pouch.test",       // without the prefix it is a custom domain: admins only
+		"pouch-shop.pouch.test", // not named after his box
+	} {
+		if err := expose(refused); err == nil {
+			t.Errorf("bob was allowed to use %q", refused)
+		}
 	}
 }
 

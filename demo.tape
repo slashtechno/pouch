@@ -16,7 +16,7 @@ Set TypingSpeed 35ms
 
 Type "pouch new shop"
 Enter
-Sleep 2.5s
+Sleep 3s
 
 Type "pouch ssh shop"
 Enter

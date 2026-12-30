@@ -11,6 +11,9 @@ export DEBIAN_FRONTEND=noninteractive
 files=/opt/pouch-image/files
 
 echo "==> System packages"
+# ncurses-term and kitty-terminfo describe newer terminals (Ghostty, kitty,
+# WezTerm and others) to the box. Without them, programs such as clear and
+# vim refuse to run when you connect from one of them.
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   systemd systemd-sysv dbus dbus-user-session libpam-systemd \
@@ -19,7 +22,12 @@ apt-get install -y -qq --no-install-recommends \
   jq ripgrep fd-find tmux vim-tiny nano less htop tree \
   unzip zip xz-utils rsync file man-db \
   iproute2 iputils-ping bind9-dnsutils procps psmisc locales bash-completion \
+  ncurses-term kitty-terminfo \
   > /dev/null
+
+# Debian files Ghostty's description under "ghostty", but Ghostty itself
+# says it is "xterm-ghostty".
+ln -s ../g/ghostty /usr/share/terminfo/x/xterm-ghostty
 
 echo "==> Docker"
 mkdir -p /etc/apt/keyrings
@@ -55,7 +63,7 @@ mkdir -p /var/lib/systemd/linger /etc/xdg/user-tmpfiles.d
 touch /var/lib/systemd/linger/dev
 cp $files/gnupg-folder.conf /etc/xdg/user-tmpfiles.d/pouch.conf
 
-echo "==> Developer tools (mise, node, bun, uv, pitchfork)"
+echo "==> Developer tools (mise, node, bun, uv, pitchfork, starship, zoxide)"
 cp $files/AGENTS.md /etc/pouch/AGENTS.md
 sudo --login --user dev bash /opt/pouch-image/dev-tools.sh
 
@@ -74,6 +82,7 @@ ln -s install-on-first-use /usr/local/bin/codex
 ln -s install-on-first-use /usr/local/bin/opencode
 ln -s install-on-first-use /usr/local/bin/gemini
 ln -s install-on-first-use /usr/local/bin/amp
+ln -s install-on-first-use /usr/local/bin/pi
 
 echo "==> Services to start on boot"
 systemctl enable ssh docker containerd pouch-host-key pitchfork

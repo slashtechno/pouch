@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -25,6 +26,7 @@ type Config struct {
 	DataDir   string // POUCH_DATA: database, keys and box disks
 	URL       string // POUCH_URL: the address people use to reach this server
 	AppDomain string // POUCH_APP_DOMAIN: "shop" is exposed at shop.<this>
+	AppPrefix string // POUCH_APP_PREFIX: with "pouch-", at pouch-shop.<app domain> instead
 	VM        string // POUCH_VM: "msb" or "fake"
 
 	Admin string // POUCH_ADMIN: the admin's username
@@ -39,10 +41,6 @@ type Config struct {
 	BoxMemoryGB int // POUCH_BOX_MEMORY_GB: a ceiling; a box uses only what it needs
 	BoxDiskGB   int // POUCH_BOX_DISK_GB: only the part in use takes up space
 	MaxBoxes    int // POUCH_MAX_BOXES: per member; admins are not limited
-
-	// SSHPortBase: box number N is reached on loopback port base+N. It is
-	// fixed when a box is made, so it must never change for a data folder.
-	SSHPortBase int
 
 	// Local is set by StartLocal, never by a setting. See local.go.
 	Local bool
@@ -64,8 +62,6 @@ func ConfigFromEnv() (Config, error) {
 		OIDCIssuer:       os.Getenv("POUCH_OIDC_ISSUER"),
 		OIDCClientID:     os.Getenv("POUCH_OIDC_CLIENT_ID"),
 		OIDCClientSecret: os.Getenv("POUCH_OIDC_CLIENT_SECRET"),
-
-		SSHPortBase: 22000,
 	}
 	if !api.ValidName(c.Admin) {
 		return Config{}, fmt.Errorf("POUCH_ADMIN is %q, but usernames are %s", c.Admin, api.NameRule)
@@ -95,8 +91,16 @@ func ConfigFromEnv() (Config, error) {
 		return Config{}, fmt.Errorf("POUCH_URL must look like https://pouch.example.dev, with nothing after the hostname, got %q", c.URL)
 	}
 	c.AppDomain = strings.ToLower(env("POUCH_APP_DOMAIN", u.Hostname()))
+	c.AppPrefix = strings.ToLower(os.Getenv("POUCH_APP_PREFIX"))
+	// It goes in front of a box's name to make one hostname label, which
+	// has 63 characters for both.
+	if c.AppPrefix != "" && !appPrefixPattern.MatchString(c.AppPrefix) {
+		return Config{}, fmt.Errorf("POUCH_APP_PREFIX must be up to 16 lowercase letters, digits and dashes, starting with a letter or digit, such as pouch-, got %q", c.AppPrefix)
+	}
 	return c, nil
 }
+
+var appPrefixPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
 
 func env(name, fallback string) string {
 	if value := os.Getenv(name); value != "" {

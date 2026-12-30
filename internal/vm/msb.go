@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -189,6 +190,10 @@ func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log 
 // snapshot inside the group; it is empty for an imported group, which
 // has only one.
 func (m *msbVM) createFrom(ctx context.Context, group, checkpoint string, spec Spec) error {
+	port, err := freePort()
+	if err != nil {
+		return err
+	}
 	args := []string{"create", "--from-snapshot", group,
 		"--name", spec.Name,
 		"--hostname", spec.Name,
@@ -198,13 +203,12 @@ func (m *msbVM) createFrom(ctx context.Context, group, checkpoint string, spec S
 		"--cpus", fmt.Sprint(spec.CPUs),
 		"--memory", fmt.Sprintf("%dM", spec.MemoryMB),
 		"--root-disk", fmt.Sprintf("%dG", spec.DiskGB),
-		// Loopback only: the server is the one way in.
-		"--port", fmt.Sprintf("127.0.0.1:%d:22", spec.SSHPort),
+		"--port", sshPortMapping(port),
 		"--quiet"}
 	if checkpoint != "" {
 		args = append(args, "--checkpoint", checkpoint)
 	}
-	_, err := m.run(ctx, args...)
+	_, err = m.run(ctx, args...)
 	return err
 }
 
@@ -252,8 +256,104 @@ func (m *msbVM) Import(ctx context.Context, path string, spec Spec) error {
 }
 
 func (m *msbVM) Start(ctx context.Context, name string) error {
-	_, err := m.run(ctx, "start", name)
+	// While the box was stopped, another program may have taken the port
+	// that led to it. The box would then refuse to start, so it moves to
+	// a free one first.
+	box, err := m.inspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	if box.Status != "running" && portIsTaken(box.sshPort()) {
+		port, err := freePort()
+		if err != nil {
+			return err
+		}
+		_, err = m.run(ctx, "modify", name,
+			"--port-rm", fmt.Sprintf("127.0.0.1:%d", box.sshPort()),
+			"--port", sshPortMapping(port))
+		if err != nil {
+			return err
+		}
+	}
+	_, err = m.run(ctx, "start", name)
 	return err
+}
+
+func (m *msbVM) SSHPort(ctx context.Context, name string) (int, error) {
+	box, err := m.inspect(ctx, name)
+	if err != nil {
+		return 0, err
+	}
+	if box.sshPort() == 0 {
+		return 0, fmt.Errorf("the box %s has no port for SSH, so it cannot be connected to; back it up and restore it to get one", name)
+	}
+	return box.sshPort(), nil
+}
+
+// inspected is the part of "msb inspect" that pouch reads.
+type inspected struct {
+	Status string `json:"status"`
+	Config struct {
+		Network struct {
+			Ports []struct {
+				GuestPort int `json:"guest_port"`
+				HostPort  int `json:"host_port"`
+			} `json:"ports"`
+		} `json:"network"`
+	} `json:"config"`
+}
+
+func (m *msbVM) inspect(ctx context.Context, name string) (inspected, error) {
+	var box inspected
+	out, err := m.run(ctx, "inspect", name, "--format", "json")
+	if err != nil {
+		return box, err
+	}
+	if err := json.Unmarshal([]byte(out), &box); err != nil {
+		return box, fmt.Errorf("reading msb inspect: %w", err)
+	}
+	box.Status = strings.ToLower(box.Status)
+	return box, nil
+}
+
+// sshPort is the port on this machine that leads to port 22 in the box,
+// or 0 if there is none.
+func (box inspected) sshPort() int {
+	for _, port := range box.Config.Network.Ports {
+		if port.GuestPort == 22 {
+			return port.HostPort
+		}
+	}
+	return 0
+}
+
+// sshPortMapping is how msb is told to send a port on this machine to the
+// box's SSH server. 127.0.0.1 means only this machine can connect: the
+// server is the one way in.
+func sshPortMapping(port int) string {
+	return fmt.Sprintf("127.0.0.1:%d:22", port)
+}
+
+// freePort asks the system for a port that nothing is using.
+func freePort() (int, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+// portIsTaken reports whether some program answers on the port. Asking
+// by connecting, rather than by trying to listen there, also notices a
+// program that listens on every address of this machine at once.
+func portIsTaken(port int) bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 func (m *msbVM) Stop(ctx context.Context, name string) error {

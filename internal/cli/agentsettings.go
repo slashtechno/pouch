@@ -1,0 +1,297 @@
+package cli
+
+// Copying your coding agents' settings and skills into a box: the
+// copy-settings command, and the copy "pouch new" makes. "pouch config"
+// (config.go) chooses what is copied.
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+// agentSettings says which of one coding agent's files go into a box.
+// Paths are relative to the home folder, here and in the box.
+type agentSettings struct {
+	paths []string
+	// instructions is the file the agent reads at the start of every
+	// session. A box keeps its own note for agents there, so the copy is
+	// your text followed by that note.
+	instructions string
+}
+
+// The lists name what to take, because sign-ins, conversations and
+// history live in these same folders. Files that are mostly about one
+// computer stay behind too: Codex's config.toml lists the projects and
+// programs on this one, and Pi's models.json and mcp.json hold keys.
+//
+// A new agent with an instructions file also needs a line in
+// image/dev-tools.sh.
+var copiedSettings = []agentSettings{
+	{ // Claude Code
+		paths: []string{
+			".claude/settings.json", ".claude/keybindings.json",
+			".claude/skills", ".claude/agents", ".claude/commands",
+			".claude/rules", ".claude/output-styles",
+		},
+		instructions: ".claude/CLAUDE.md",
+	},
+	{ // Codex
+		paths:        []string{".codex/prompts", ".codex/skills"},
+		instructions: ".codex/AGENTS.md",
+	},
+	{ // Pi
+		paths: []string{
+			".pi/agent/settings.json", ".pi/agent/keybindings.json",
+			".pi/agent/skills", ".pi/agent/prompts",
+			".pi/agent/extensions", ".pi/agent/themes",
+		},
+		instructions: ".pi/agent/AGENTS.md",
+	},
+	{ // The skills folder that Codex, Pi, OpenCode, Amp and Gemini share.
+		paths: []string{".agents/skills"},
+	},
+}
+
+// boxNote is the note every box keeps for coding agents (see
+// image/files/AGENTS.md).
+const boxNote = "/etc/pouch/AGENTS.md"
+
+func copySettingsCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "copy-settings <box>",
+		Short: "Copy your coding agents' settings and skills into a box",
+		Long: "Copies the settings, skills and instructions that Claude Code, Codex and\n" +
+			"Pi keep on this computer into a box, in place of what the box had.\n" +
+			"pouch new does this for a new box, and pouch config chooses what is\n" +
+			"copied. Sign-ins and history are never copied.",
+		Example: "  pouch copy-settings shop",
+		Args:    argCount(1, 1),
+		GroupID: "boxes",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := readConfig()
+			if err != nil {
+				return err
+			}
+			found, err := findSettings(cfg.SkipSettings)
+			if err != nil {
+				return err
+			}
+			if len(found.all()) == 0 {
+				if len(cfg.SkipSettings) > 0 {
+					return errors.New("there is nothing to copy: everything is unticked; choose with: pouch config")
+				}
+				return errors.New("found no settings for Claude Code, Codex or Pi on this computer")
+			}
+			if err := copySettings(cmd.Context(), args[0], found); err != nil {
+				return err
+			}
+			for _, name := range found.all() {
+				fmt.Println("  ~/" + name)
+			}
+			done("Copied these settings into %s", args[0])
+			return nil
+		},
+	}
+}
+
+// copySettingsIntoNew gives a box that was just made the settings found on
+// this computer, if there are any and "pouch config" has not said no.
+func copySettingsIntoNew(ctx context.Context, box string) error {
+	cfg, err := readConfig()
+	if err != nil || cfg.SkipSettingsInNewBoxes {
+		return err
+	}
+	found, err := findSettings(cfg.SkipSettings)
+	if err != nil || len(found.all()) == 0 {
+		return err
+	}
+	if err := copySettings(ctx, box, found); err != nil {
+		return err
+	}
+	done("Copied your coding agents' settings into %s", box)
+	return nil
+}
+
+// foundSettings is what this computer has of the paths in copiedSettings.
+type foundSettings struct {
+	paths        []string
+	instructions []string
+}
+
+func (found foundSettings) all() []string {
+	return slices.Concat(found.paths, found.instructions)
+}
+
+// findSettings looks in the home folder, leaving out the paths in skip
+// (the ones unticked in "pouch config"). Only what exists here is copied:
+// a folder this computer does not have is left alone in the box.
+func findSettings(skip []string) (foundSettings, error) {
+	var found foundSettings
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return found, err
+	}
+	wanted := func(name string) bool {
+		_, err := os.Stat(filepath.Join(home, name))
+		return err == nil && !slices.Contains(skip, name)
+	}
+	for _, agent := range copiedSettings {
+		for _, name := range agent.paths {
+			if wanted(name) {
+				found.paths = append(found.paths, name)
+			}
+		}
+		if agent.instructions != "" && wanted(agent.instructions) {
+			found.instructions = append(found.instructions, agent.instructions)
+		}
+	}
+	return found, nil
+}
+
+// copySettings copies what was found into a box.
+func copySettings(ctx context.Context, box string, found foundSettings) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	// The archive is finished before the box is touched, so a file that
+	// cannot be read here leaves the box as it was.
+	var archive bytes.Buffer
+	packer := tar.NewWriter(&archive)
+	for _, name := range found.all() {
+		if err := pack(packer, home, name, 0); err != nil {
+			return fmt.Errorf("could not read your coding agents' settings: %w", err)
+		}
+	}
+	// The script in the box looks for this last file, so that an upload
+	// cut short is not mistaken for a small one.
+	if err := packer.WriteHeader(&tar.Header{Name: lastFile, Mode: 0o600}); err != nil {
+		return err
+	}
+	if err := packer.Close(); err != nil {
+		return err
+	}
+
+	if err := readyForSSH(ctx, box); err != nil {
+		return err
+	}
+	return working(ctx, "Copying settings into "+box+"…", func(ctx context.Context) error {
+		unpack := sshProgram(ctx, box, nil, unpackScript(found))
+		var problems bytes.Buffer
+		unpack.Stdin, unpack.Stderr = &archive, &problems
+		if err := unpack.Run(); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err() // stopped with Ctrl-C
+			}
+			// What ssh and tar printed says more than "exit status 1".
+			why := strings.TrimSpace(problems.String())
+			if why == "" {
+				why = err.Error()
+			}
+			return fmt.Errorf("could not copy your coding agents' settings into %s: %s", box, why)
+		}
+		return nil
+	})
+}
+
+const lastFile = ".pouch-settings-complete"
+
+// pack adds a file, or a folder and everything in it, to the archive.
+// depth is how far below a listed path this is.
+func pack(packer *tar.Writer, home, name string, depth int) error {
+	full := filepath.Join(home, filepath.FromSlash(name))
+	link, err := os.Lstat(full)
+	if err != nil {
+		return err
+	}
+	isLink := link.Mode()&os.ModeSymlink != 0
+	info, err := os.Stat(full) // what a link points to, if it is one
+	if err != nil {
+		if isLink {
+			return nil // a link to nothing
+		}
+		return err
+	}
+	// A skills folder, or a skill in it, is often a link into a dotfiles
+	// folder, so those are copied as what they point to. A link to a
+	// folder further in stays a link, so that it cannot pull some
+	// unrelated folder into the box.
+	if isLink && info.IsDir() && depth > 1 {
+		target, err := os.Readlink(full)
+		if err != nil {
+			return err
+		}
+		return packer.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: filepath.ToSlash(target), Mode: 0o777})
+	}
+	// 0o200 lets the owner write. Something read-only here would
+	// otherwise be something the next copy cannot replace in the box.
+	header := &tar.Header{Name: name, Mode: int64(info.Mode().Perm() | 0o200), ModTime: info.ModTime()}
+	switch {
+	case info.IsDir():
+		header.Typeflag = tar.TypeDir
+		header.Name += "/"
+		if err := packer.WriteHeader(header); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(full)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if err := pack(packer, home, path.Join(name, entry.Name()), depth+1); err != nil {
+				return err
+			}
+		}
+	case info.Mode().IsRegular():
+		content, err := os.ReadFile(full)
+		if err != nil {
+			return err
+		}
+		header.Size = int64(len(content))
+		if err := packer.WriteHeader(header); err != nil {
+			return err
+		}
+		if _, err := packer.Write(content); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unpackScript is what runs in the box, with the archive as its input. It
+// unpacks into a folder of its own, and swaps each path for the new one
+// only once everything has arrived.
+//
+// The paths come from copiedSettings, so they are safe to put in a shell
+// script as they are.
+func unpackScript(found foundSettings) string {
+	lines := []string{
+		"set -e",
+		"cd",
+		"new=$(mktemp -d .pouch-settings.XXXXXX)",
+		`trap 'rm -rf "$new"' EXIT`,
+		`tar -xf - -C "$new"`,
+		fmt.Sprintf(`[ -e "$new/%s" ] || { echo "the copy was cut off before it finished" >&2; exit 1; }`, lastFile),
+	}
+	for _, name := range found.instructions {
+		lines = append(lines, fmt.Sprintf(`{ echo; cat %s; } >> "$new/%s"`, boxNote, name))
+	}
+	for _, name := range found.all() {
+		lines = append(lines,
+			"mkdir -p "+path.Dir(name),
+			"rm -rf "+name,
+			// -T: never move into a folder that is already there.
+			fmt.Sprintf(`mv -T "$new/%s" %s`, name, name))
+	}
+	return strings.Join(lines, "\n")
+}

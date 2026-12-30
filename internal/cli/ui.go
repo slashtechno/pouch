@@ -28,7 +28,7 @@ var (
 	faint = lipgloss.NewStyle().Faint(true)
 )
 
-// How dates are shown everywhere.
+// How dates are shown in the terminal.
 const dateFormat = "2006-01-02"
 
 // usageError says how a command is used.
@@ -80,7 +80,7 @@ func sentence(err error) string {
 // printError is how every failed command reports. It is given to fang, the
 // library that runs the commands.
 func printError(w io.Writer, styles fang.Styles, err error) {
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, huh.ErrUserAborted) {
 		lipgloss.Fprintln(w, "Stopped before it finished.")
 		return
 	}

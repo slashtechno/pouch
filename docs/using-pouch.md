@@ -2,7 +2,7 @@
 
 Everything here works the same whether your boxes are on your own computer
 or on a [server](running-a-server.md). `pouch status` says which, and
-where pouch keeps its files; `pouch use` switches between them.
+where pouch keeps its files.
 
 ## Boxes
 
@@ -12,8 +12,8 @@ computer. Its name is 2 to 32 lowercase letters, digits and dashes,
 starting with a letter.
 
 A box is `running` or `stopped` (or `missing`, if its disk was deleted
-behind pouch's back; `pouch rm` clears it away). Boxes keep running when you close the
-terminal. `pouch stop shop` stops one, and so does restarting your
+behind pouch's back; `pouch rm` clears it away). Boxes keep running when
+you close the terminal. `pouch stop shop` stops one, and so does restarting your
 computer. Connecting to a stopped box starts it again.
 
 ## Getting in
@@ -22,6 +22,10 @@ computer. Connecting to a stopped box starts it again.
 pouch ssh shop
 pouch ssh shop docker ps
 ```
+
+The prompt shows the box's name and the git branch, and `z` jumps to a
+folder you have been in before. For plain bash, delete their two lines at
+the end of the box's `~/.bashrc`.
 
 Other programs that use SSH, such as `scp`, `rsync` and editors, need one
 line in your `~/.ssh/config`. `pouch ssh-config` prints it. After that, the
@@ -46,14 +50,19 @@ dev@shop:~$ claude
 The first run installs the agent. It then prints a link for signing in:
 open it in the browser on your own computer and paste back the code it
 gives you. That sign-in is saved in the box, like any other file there.
-pouch never sees it, and none of the sign-ins on your own computer are
-copied in.
-
-To skip that for every new project, set up one box the way you like it and
-copy it: `pouch cp base shop`.
+pouch never sees it.
 
 Each agent is shown a short note when it starts, `/etc/pouch/AGENTS.md`,
 that explains the box to it.
+
+A new box also gets what Claude Code, Codex and Pi keep in your home folder
+to work your way: skills, commands, instructions, and Claude Code's and
+Pi's settings files. Sign-ins and history are never copied. `pouch
+copy-settings shop` sends them again after you change something, replacing
+what the box had, and `pouch config` chooses what is copied.
+
+To skip signing in for every new project, set up one box the way you like
+it and copy it: `pouch cp base shop`.
 
 ## Seeing an app that runs in a box
 
@@ -67,19 +76,26 @@ uses `localhost:8080` instead.
 
 ## Tools and things that keep running
 
-Inside a box, `box` is a short helper for two everyday jobs:
+Tools are installed with [mise](https://mise.jdx.dev):
 
 ```sh
-box add go python@3.13        # install a tool
-box keep web npm run dev      # keep a command running, also after restarts
-box ls                        # what is being kept running
-box logs web
-box rm web
+mise use -g go python@3.13    # install
+mise unuse -g go              # remove
 ```
 
-A kept command runs from the folder you were in when you kept it. Under
-the hood these are [mise](https://mise.jdx.dev) and
-[Pitchfork](https://pitchfork.jdx.dev), and you can use both directly.
+`box` keeps a command running, and starts it again whenever the box does:
+
+```sh
+box keep web npm run dev
+box ls                        # what is being kept running
+box logs web --tail           # its output, as it comes
+box restart web
+box rm web                    # stop keeping it running
+```
+
+A kept command runs from the folder you were in when you kept it. `box` is
+a short layer over [Pitchfork](https://pitchfork.jdx.dev), which you can
+also use directly from a project's own `pitchfork.toml`.
 
 ## Git, as yourself
 
@@ -97,12 +113,12 @@ dev@shop:~$ git clone git@github.com:you/project.git
 Anything running in the box can use your keys during that time, so use
 `-A` with boxes whose contents you trust.
 
-To sign commits, tell git in the box once which key is yours, then sign
-with `git commit -S` while connected with `-A`. With GPG, the box also
-needs the public half of your key:
+To sign commits, the box has to know which key is yours. With GPG, give
+gpg in the box the public half of your key and tell git to sign with it.
+On your own computer:
 
 ```sh
-gpg --export --armor you@example.com | pouch ssh shop gpg --import
+gpg --export you@example.com | pouch ssh shop gpg --import
 pouch ssh shop git config --global user.signingkey you@example.com
 ```
 
@@ -112,6 +128,8 @@ With an SSH key, inside the box while connected with `-A`:
 dev@shop:~$ git config --global gpg.format ssh
 dev@shop:~$ git config --global user.signingkey "key::$(ssh-add -L | head -n 1)"
 ```
+
+Then `git commit -S` signs as you while you are connected with `-A`.
 
 If you would rather not forward keys, `gh auth login` in the box makes git
 work over HTTPS instead.

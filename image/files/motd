@@ -2,12 +2,13 @@
   This is a pouch box: yours to keep, and safe to break.
 
     docker, git, gh, node, bun, uv and python3 are installed.
-    claude, codex, opencode, gemini and amp install themselves the first
-    time you run them.
+    claude, codex, opencode, gemini, amp and pi install themselves the
+    first time you run them.
 
-    box add go                 install another tool
+    mise use -g go             install another tool
     box keep web npm run dev   keep a command running, also after restarts
-    box help                   everything box can do
+    box help                   the rest of box
+    z <part of a name>         go to a folder you have been in before
 
   pouch commands (pouch forward, pouch expose) run on your own computer,
   not in here.

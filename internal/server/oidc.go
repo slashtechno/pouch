@@ -98,21 +98,21 @@ func (s *Server) pageOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	token, err := config.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
 		log.Printf("sign-in through %s was refused: %v", s.cfg.OIDCIssuer, err)
-		s.renderMessage(w, http.StatusUnauthorized, "The sign-in provider refused",
+		s.renderMessage(w, http.StatusUnauthorized, "The identity provider refused",
 			"Whoever runs this server should check POUCH_OIDC_CLIENT_ID and POUCH_OIDC_CLIENT_SECRET. The provider's answer: "+err.Error())
 		return
 	}
 	rawIDToken, _ := token.Extra("id_token").(string)
 	idToken, err := provider.Verifier(&oidc.Config{ClientID: config.ClientID}).Verify(r.Context(), rawIDToken)
 	if err != nil {
-		s.renderMessage(w, http.StatusUnauthorized, "The sign-in provider's answer could not be trusted", err.Error())
+		s.renderMessage(w, http.StatusUnauthorized, "The identity provider's answer could not be trusted", err.Error())
 		return
 	}
 	var claims struct {
 		Username string `json:"preferred_username"`
 	}
 	if err := idToken.Claims(&claims); err != nil || claims.Username == "" {
-		s.renderMessage(w, http.StatusUnauthorized, "The sign-in provider did not say who you are",
+		s.renderMessage(w, http.StatusUnauthorized, "The identity provider did not say who you are",
 			"pouch needs the username (the preferred_username claim, part of the profile scope).")
 		return
 	}

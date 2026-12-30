@@ -11,7 +11,6 @@ import (
 // Spec is what a new box should look like.
 type Spec struct {
 	Name     string
-	SSHPort  int // port on this machine's loopback that reaches the box's sshd
 	CPUs     int
 	MemoryMB int
 	DiskGB   int
@@ -36,6 +35,11 @@ type VM interface {
 	Import(ctx context.Context, path string, spec Spec) error
 
 	Start(ctx context.Context, name string) error
+	// SSHPort is the port on this machine, reachable only from this
+	// machine, that leads to the box's SSH server. A free one is picked
+	// when the box is made, and another when the box starts if some other
+	// program has taken it meanwhile, so ask each time.
+	SSHPort(ctx context.Context, name string) (int, error)
 	Stop(ctx context.Context, name string) error
 	Remove(ctx context.Context, name string) error
 	// Running lists every box that has a disk, by name, with whether it

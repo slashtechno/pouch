@@ -21,19 +21,10 @@ import (
 func (s *Server) spec(b store.Box) vm.Spec {
 	return vm.Spec{
 		Name:     b.Name,
-		SSHPort:  s.sshPort(b),
 		CPUs:     s.cfg.BoxCPUs,
 		MemoryMB: s.cfg.BoxMemoryGB * 1024,
 		DiskGB:   s.cfg.BoxDiskGB,
 	}
-}
-
-// sshPort is where the box's SSH server is reachable on this machine.
-func (s *Server) sshPort(b store.Box) int { return s.cfg.SSHPortBase + int(b.ID) }
-
-// sshAddress is where the server reaches a box's SSH server.
-func (s *Server) sshAddress(b store.Box) string {
-	return fmt.Sprintf("127.0.0.1:%d", s.sshPort(b))
 }
 
 // checkNewBoxName says whether a new box may have this name.
@@ -41,7 +32,7 @@ func (s *Server) checkNewBoxName(name string) error {
 	if err := checkName("box names", name); err != nil {
 		return err
 	}
-	// Besides pouch's own machines, this keeps a box from getting an
+	// Besides pouch's own machines, this keeps a box from choosing an
 	// address like pouch-login.example.dev that looks like the server's.
 	if strings.HasPrefix(name, "pouch") {
 		return refuse(http.StatusUnprocessableEntity, "names starting with pouch are reserved")
@@ -51,7 +42,7 @@ func (s *Server) checkNewBoxName(name string) error {
 	}
 	// A box's name is also its web address, which the owner of a box named
 	// "shop" may already be using as "shop-api".
-	if _, err := s.store.AppByHostname(name + "." + s.cfg.AppDomain); err == nil {
+	if _, err := s.store.AppByHostname(s.appHostname(name)); err == nil {
 		return refuse(http.StatusConflict, "the name %s is taken; choose another", name)
 	}
 	return nil
@@ -346,8 +337,12 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 	if !exists && want {
 		return refuse(http.StatusConflict, "the disk of the box %s is gone, so it cannot start; delete what is left with: pouch rm %s", b.Name, b.Name)
 	}
-	if err := s.store.SetBoxWantRunning(b.ID, want); err != nil {
-		return err
+	// Every SSH connection comes through here asking for a start, so the
+	// usual case is that there is nothing to remember and nothing to do.
+	if b.WantRunning != want {
+		if err := s.store.SetBoxWantRunning(b.ID, want); err != nil {
+			return err
+		}
 	}
 	if isRunning && (!want || restart) {
 		if err := s.stopBox(ctx, b); err != nil {
@@ -359,6 +354,12 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 		return s.startBox(ctx, b)
 	}
 	return nil
+}
+
+// stoppedOnPurpose is the answer to a visitor of an app whose box its
+// owner has stopped.
+func stoppedOnPurpose(b store.Box) error {
+	return refuse(http.StatusConflict, "the box %s is stopped", b.Name)
 }
 
 // wake is for a visitor to an app whose box does not answer. It starts
@@ -373,7 +374,7 @@ func (s *Server) wake(ctx context.Context, b store.Box) (started bool, err error
 	}
 	defer unlock()
 	if !b.WantRunning {
-		return false, refuse(http.StatusConflict, "the box %s is stopped", b.Name)
+		return false, stoppedOnPurpose(b)
 	}
 	running, err := s.vm.Running(ctx)
 	if err != nil {

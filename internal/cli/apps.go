@@ -19,11 +19,11 @@ func appCommands() []*cobra.Command {
 	expose := &cobra.Command{
 		Use:   "expose <box> <port>",
 		Short: "Give a port in a box a web address",
-		Long: "Serves whatever listens on the port at https://<box>.<server's app domain>.\n\n" +
+		Long: "Serves whatever listens on the port at the box's own address under the\n" +
+			"server's app domain.\n\n" +
 			"An app is private unless you add --public: only you (and the server's\n" +
-			"admins) can open it, signed\n" +
-			"in through the pouch server. Running expose again replaces the app, so\n" +
-			"say --public again if it should stay public.",
+			"admins) can open it, signed in through the pouch server. Running expose\n" +
+			"again replaces the app, so say --public again if it should stay public.",
 		Example: "  pouch expose shop 3000             # private, at shop.<domain>\n" +
 			"  pouch expose shop 3000 --public    # anyone can open it\n" +
 			"  pouch expose shop 8080 --as api    # a second app, at shop-api.<domain>\n" +
@@ -63,7 +63,7 @@ func appCommands() []*cobra.Command {
 				if as != "" {
 					label += "-" + as
 				}
-				hostname = label + "." + me.AppDomain
+				hostname = me.AppPrefix + label + "." + me.AppDomain
 			}
 			app, err := c.Expose(cmd.Context(), hostname, api.ExposeRequest{Box: box, Port: port, Visibility: visibility})
 			if err != nil {
@@ -84,7 +84,7 @@ func appCommands() []*cobra.Command {
 	unexpose := &cobra.Command{
 		Use:     "unexpose <app>",
 		Short:   "Take an app's web address away",
-		Long:    "An app is named by the first part of its address, or by the whole\naddress for a domain of your own.",
+		Long:    "An app is named the way expose made it: by its box (shop), by its box\nand --as name (shop-api), or by its whole address.",
 		Example: "  pouch unexpose shop\n  pouch unexpose shop-api\n  pouch unexpose blog.example.com",
 		Args:    argCount(1, 1),
 		GroupID: "server",
@@ -100,7 +100,7 @@ func appCommands() []*cobra.Command {
 				if err != nil {
 					return err
 				}
-				hostname += "." + me.AppDomain
+				hostname = me.AppPrefix + hostname + "." + me.AppDomain
 			}
 			if err := c.Unexpose(cmd.Context(), hostname); err != nil {
 				return err

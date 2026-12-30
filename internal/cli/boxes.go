@@ -21,8 +21,11 @@ import (
 
 func boxCommands() []*cobra.Command {
 	newCmd := &cobra.Command{
-		Use:     "new <name>",
-		Short:   "Create a box",
+		Use:   "new <name>",
+		Short: "Create a box",
+		Long: "The new box gets the settings and skills your coding agents keep on this\n" +
+			"computer, the same copy pouch copy-settings makes. pouch config chooses\n" +
+			"what is copied, or turns this off.",
 		Example: "  pouch new shop",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",
@@ -61,6 +64,14 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			done("Created %s", name)
+			// The box is made, which is what was asked for. If the copy
+			// fails, say so without calling the command failed.
+			if err := copySettingsIntoNew(cmd.Context(), name); err != nil {
+				if cmd.Context().Err() != nil {
+					return err // stopped with Ctrl-C
+				}
+				fmt.Fprintf(os.Stderr, "%s\nThe box is ready all the same. To try the copy again: pouch copy-settings %s\n", sentence(err), name)
+			}
 			hint("pouch ssh " + name)
 			return nil
 		},

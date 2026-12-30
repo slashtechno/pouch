@@ -28,8 +28,10 @@ button under something else.
 
 With the default settings, apps live under the server's own hostname
 (`shop.pouch.example.dev` under `pouch.example.dev`), and the measures
-above are built for that. A separate `POUCH_APP_DOMAIN` adds a further
-layer, because browsers then treat apps and the server as unrelated sites.
+above are built for that. A `POUCH_APP_DOMAIN` on a different domain
+altogether adds a further layer, because browsers then treat apps and the
+server as unrelated sites. A parent domain (`example.dev`) does the
+opposite: apps become neighbours of everything else you run there.
 
 ## How signing in works
 
@@ -74,10 +76,13 @@ these too.
 
 ## Backups, copies and your own keys
 
+The settings `pouch new` copies into a box are files: a key written into
+one, or into a file one links to, goes with them.
+
 A backup file contains everything in the box, including saved sign-ins. A
 copied or restored box gets a new SSH host key. That reset runs inside the
-box, so restore backups only from people you trust; on a server, restoring
-is for admins for the same reason.
+box, so restore backups only from people you trust. On a server, restoring
+is for admins, because the server unpacks the file.
 
 `pouch ssh -A` lets the box use your SSH and GPG keys while you are
 connected. The keys never leave your computer, but anything running in the

@@ -116,6 +116,13 @@ func (s *Server) afterSignIn(w http.ResponseWriter, r *http.Request) {
 // ---- home, signing in and out ----
 
 func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
+	// Sign-in cookies, and the way back from an identity provider, belong
+	// to the address in POUCH_URL. Someone who typed another address that
+	// reaches this server would sign in and seem to get nowhere.
+	if hostOnly(r.Host) != s.url.Hostname() {
+		http.Redirect(w, r, s.cfg.URL, http.StatusFound)
+		return
+	}
 	u, signedIn := s.sessionUser(r)
 	if !signedIn {
 		s.render(w, http.StatusOK, "signin", pageData{Title: "Sign in"})

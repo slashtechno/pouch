@@ -85,13 +85,13 @@ var hostnamePattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.
 //
 // Under the server's app domain, a box owns its own name and anything
 // that starts with its name and a dash: the box "shop" may use
-// shop.example.dev and shop-api.example.dev. Any other domain is a custom
-// domain. Only admins may add those, because whoever holds a hostname
-// receives everything sent to it, and the server cannot know which other
-// names people use to reach it.
+// shop.example.dev and shop-api.example.dev (each after the app prefix,
+// if one is set). Any other address is a custom domain. Only admins may
+// add those, because whoever holds a hostname receives everything sent to
+// it, and the server cannot know which other names people use to reach it.
 func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.ExposeRequest) error {
 	if in.Port < 1 || in.Port > 65535 {
-		return refuse(http.StatusUnprocessableEntity, "ports go from 1 to 65535")
+		return refuse(http.StatusUnprocessableEntity, "a port is a number from 1 to 65535")
 	}
 	if in.Visibility != api.Private && in.Visibility != api.Public {
 		return refuse(http.StatusUnprocessableEntity, "an app is private or public")
@@ -103,17 +103,17 @@ func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.Exp
 		return refuse(http.StatusUnprocessableEntity, "the address %s is the pouch server itself", hostname)
 	}
 
-	label, underAppDomain := strings.CutSuffix(hostname, "."+s.cfg.AppDomain)
-	if !underAppDomain {
+	if !s.isAppHostname(hostname) {
 		if u.Role != api.Admin {
-			return refuse(http.StatusForbidden, "only admins can serve an app at a domain outside %s", s.cfg.AppDomain)
+			return refuse(http.StatusForbidden, "only admins can serve an app at an address that is not like %s", s.appHostname(b.Name))
 		}
 	} else {
+		label := strings.TrimSuffix(strings.TrimPrefix(hostname, s.cfg.AppPrefix), "."+s.cfg.AppDomain)
 		// One name only: shop-x.blog.example.dev would look like part of
 		// the box "blog".
 		if strings.Contains(label, ".") || (label != b.Name && !strings.HasPrefix(label, b.Name+"-")) {
-			return refuse(http.StatusUnprocessableEntity, "under %s, the box %s can use %s.%s or names starting with %s-",
-				s.cfg.AppDomain, b.Name, b.Name, s.cfg.AppDomain, b.Name)
+			return refuse(http.StatusUnprocessableEntity, "the box %s can use %s, or %s with a dash and more after its name",
+				b.Name, s.appHostname(b.Name), s.appHostname(b.Name+"-api"))
 		}
 		if other, err := s.store.BoxByName(label); err == nil && other.ID != b.ID {
 			return refuse(http.StatusConflict, "the address %s belongs to the box %s", hostname, label)

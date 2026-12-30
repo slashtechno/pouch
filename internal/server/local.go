@@ -8,9 +8,10 @@ package server
 // code that makes a box is the same whether the server is on a Raspberry
 // Pi or inside "pouch new".
 //
-// What local mode leaves out is everything that needs a server to stay
-// up: web addresses for apps, and other people. So there are no accounts
-// either. The command that started the server holds the only token.
+// What the CLI does not offer in local mode is everything that needs a
+// server to stay up: web addresses for apps, and other people. So there
+// are no accounts either. The command that started the server holds the
+// only token.
 
 import (
 	"context"
@@ -50,11 +51,12 @@ func StartLocal() (address, token string, stop func(), err error) {
 		DataDir:   LocalDataDir(),
 		VM:        env("POUCH_VM", "msb"),
 		Admin:     "admin",
-		// Boxes here and boxes of a server on this same computer each need
-		// local ports, so the two count from different numbers.
-		SSHPortBase: 23000,
 	}
-	s, err := newLocalServer(cfg)
+	if err := boxSettingsFromEnv(&cfg); err != nil {
+		listener.Close()
+		return "", "", nil, err
+	}
+	s, err := New(cfg)
 	if err != nil {
 		listener.Close()
 		return "", "", nil, err
@@ -72,11 +74,4 @@ func StartLocal() (address, token string, stop func(), err error) {
 		s.store.Close()
 	}
 	return cfg.URL, s.localToken, stop, nil
-}
-
-func newLocalServer(cfg Config) (*Server, error) {
-	if err := boxSettingsFromEnv(&cfg); err != nil {
-		return nil, err
-	}
-	return New(cfg)
 }

@@ -1,7 +1,7 @@
 package cli
 
-// Commands about a pouch server and the people on it: login, logout,
-// status and user.
+// Commands about where boxes live and who may use a server: login, use,
+// logout, status and user.
 
 import (
 	"context"
@@ -278,7 +278,7 @@ func printStatus(ctx context.Context) {
 
 	fmt.Println()
 	table(nil, [][]string{
-		{"Sign-ins to servers", configPath()},
+		{"Sign-ins and choices", configPath()},
 		{"SSH settings for boxes", sshConfigPath()},
 		{"SSH key for boxes", sshKeyPath()},
 		{"Boxes on this computer", server.LocalDataDir()},
@@ -347,7 +347,7 @@ func userCommand() *cobra.Command {
 			}
 			done("Signed %s out everywhere", args[0])
 			if invite.URL == "" {
-				hint("They can sign in again through your sign-in provider. To keep them out,",
+				hint("They can sign in again through your identity provider. To keep them out,",
 					"remove them there.")
 				return nil
 			}

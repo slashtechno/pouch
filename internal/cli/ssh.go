@@ -242,6 +242,23 @@ func readyForSSH(ctx context.Context, box string) error {
 // options are ssh's own flags; command is what to run in the box, or
 // nothing for a shell.
 func runSSH(ctx context.Context, box string, options []string, command ...string) error {
+	program := sshProgram(ctx, box, options, command...)
+	program.Stdin, program.Stdout, program.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := program.Run()
+	if ctx.Err() != nil {
+		return nil // stopped with Ctrl-C, which is how forwarding ends
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		os.Exit(exit.ExitCode()) // pass the remote command's result on
+	}
+	return err
+}
+
+// sshProgram prepares the ssh program for a box without starting it, so
+// the caller decides what it reads and where its output goes. Call
+// readyForSSH first.
+func sshProgram(ctx context.Context, box string, options []string, command ...string) *exec.Cmd {
 	// -F makes ssh read pouch's config file instead of the person's own.
 	args := []string{"-F", sshConfigPath()}
 	args = append(args, options...)
@@ -252,7 +269,6 @@ func runSSH(ctx context.Context, box string, options []string, command ...string
 	args = append(args, command...)
 	// Made with the command's context, so ssh stops when pouch is told to.
 	program := exec.CommandContext(ctx, "ssh", args...)
-	program.Stdin, program.Stdout, program.Stderr = os.Stdin, os.Stdout, os.Stderr
 	// ssh starts "pouch tunnel" itself. This tells that second pouch which
 	// place the box is in, even if "pouch use" changes in the meantime.
 	where := localPlace
@@ -261,15 +277,7 @@ func runSSH(ctx context.Context, box string, options []string, command ...string
 		where = s.Server
 	}
 	program.Env = append(os.Environ(), "POUCH_ON="+where)
-	err := program.Run()
-	if ctx.Err() != nil {
-		return nil // stopped with Ctrl-C, which is how forwarding ends
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		os.Exit(exit.ExitCode()) // pass the remote command's result on
-	}
-	return err
+	return program
 }
 
 // setUpSSH makes sure this computer has a key, that the server lets the

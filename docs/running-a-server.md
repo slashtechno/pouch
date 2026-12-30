@@ -56,13 +56,14 @@ the container on your proxy's Docker network, or add `ports:
 ["127.0.0.1:8080:8080"]` to the service. The proxy has to pass WebSockets
 through and keep the `Host` header.
 
-Cloudflare's free certificate covers `*.example.dev` but not
-`*.pouch.example.dev`. Adding `POUCH_APP_DOMAIN=example.dev` to `.env`
-puts apps at `shop.example.dev` instead. Cloudflare also limits the size
-of uploads and gives up on a request after about 100 seconds, so `pouch
-cp`, `backup` and `restore` of a big box may fail through it. Run those
-against an address that reaches the server directly, such as a tailnet
-one.
+If your proxy's certificate covers `*.example.dev` but not
+`*.pouch.example.dev` (Cloudflare's free one), add
+`POUCH_APP_DOMAIN=example.dev` to `.env` and point `*.example.dev` at
+pouch. Apps are then at `shop.example.dev`, or with
+`POUCH_APP_PREFIX=pouch-` at `pouch-shop.example.dev`. A proxy that limits
+upload size or request time can also break `pouch cp`, `backup` and
+`restore` of a big box. Run those against pouch's port 8080 on a private
+address, after `pouch login http://<that address>:8080`.
 
 ## Apps
 
@@ -75,12 +76,13 @@ pouch unexpose shop
 ```
 
 An app is private unless you add `--public`: opening it takes you through
-the server's sign-in, and only you (and the server's admins) get in. Running `expose` again replaces
-the app, so repeat `--public` if you only mean to change the port.
+the server's sign-in, and only you (and the server's admins) get in.
+Running `expose` again replaces the app, so repeat `--public` if you only
+mean to change the port.
 
 A private app is told who is visiting in the `X-Pouch-User` request
-header: you, or an admin of the server. It refuses requests sent by pages on other sites, so make it
-public if other sites need to call it.
+header. It refuses requests sent by pages on other sites, so make it public
+if other sites need to call it.
 
 For a domain of your own, point it at the server in DNS and run `pouch
 expose blog 8000 --public --domain blog.example.com`. Only admins can do this.
@@ -109,10 +111,10 @@ beside one takes away its access and its SSH key.
 `pouch user reset alice` is for a forgotten password, a lost laptop, or
 someone who should no longer get in. It signs her out of every browser and
 computer at once, closes the connections she has open into boxes, and her
-old password stops working. It prints a link
-where she chooses a new one; to keep her out, do not send it. Her boxes
-and apps stay as they are. If you are locked out yourself, run `docker
-compose exec pouch pouch server invite` on the server.
+old password stops working. It prints a link where she chooses a new one;
+to keep her out, do not send it. Her boxes and apps stay as they are. If
+you are locked out yourself, run `docker compose exec pouch pouch server
+invite` on the server.
 
 ## Signing in through your own identity provider
 
@@ -139,8 +141,8 @@ provider's `alice` use this server.
 People are matched by their username at the provider and nothing else, so
 it must be one they cannot change themselves (check this in Authentik and
 Keycloak), and it has to fit pouch's rule for names exactly: `jane.doe`,
-`Jane` or an email address will not work. Removing someone at the provider stops new
-sign-ins, but the computers and browsers they already signed in keep
+`Jane` or an email address will not work. Removing someone at the provider
+stops new sign-ins, but the computers and browsers they already signed in keep
 working until you run `pouch user reset` or `pouch user rm`.
 
 On a server that already has users, they carry over by name: the provider's
@@ -154,7 +156,7 @@ carry over.
 Settings are lines in `deploy/.env`; `docker compose up -d` applies a
 change. `docker compose exec pouch pouch server run --help` lists them.
 The ones you are most likely to want are `POUCH_BOX_CPUS` and
-`POUCH_BOX_MEMORY_GB` (2 each, per box) and `POUCH_BOX_DISK_GB` (20).
+`POUCH_BOX_MEMORY_GB` (per box) and `POUCH_BOX_DISK_GB`.
 Memory and disk are ceilings: a box takes only what it uses. They apply to
 boxes made afterwards.
 

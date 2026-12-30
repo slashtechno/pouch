@@ -127,7 +127,7 @@ func (s *Server) forwardToApp(w http.ResponseWriter, r *http.Request, a store.Ap
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			pr.Out.Header.Set("X-Forwarded-Proto", s.url.Scheme)
-			s.removePouchCookies(pr.Out)
+			s.removePouchSecrets(pr.Out)
 			// Only the server may say who the visitor is. Remove whatever
 			// the visitor sent, in any spelling, then set the truth.
 			for name := range pr.Out.Header {
@@ -142,7 +142,7 @@ func (s *Server) forwardToApp(w http.ResponseWriter, r *http.Request, a store.Ap
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if b, boxErr := s.store.BoxByName(a.Box); boxErr == nil && !b.WantRunning {
 				s.renderMessage(w, http.StatusBadGateway, "This app's box is stopped",
-					"Connecting to it over SSH starts it with: pouch start "+a.Box)
+					"Its owner can start it with: pouch start "+a.Box)
 				return
 			}
 			s.renderMessage(w, http.StatusBadGateway, "Nothing is answering",
@@ -183,11 +183,15 @@ func (s *Server) dialApp(ctx context.Context, network, address string) (net.Conn
 	return s.dialBox(ctx, b, port)
 }
 
-// removePouchCookies takes pouch's own cookies out of a request on its
+// removePouchSecrets takes pouch's own cookies out of a request on its
 // way to a box, leaving the app's cookies alone. All of pouch's cookies
 // have names starting "pouch_", with "__Host-" before that on HTTPS (see
-// cookieName).
-func (s *Server) removePouchCookies(r *http.Request) {
+// cookieName). A pouch command's token goes too: one arrives here when a
+// command is pointed at an app's address by mistake.
+func (s *Server) removePouchSecrets(r *http.Request) {
+	if strings.HasPrefix(bearerToken(r), "pouch_") {
+		r.Header.Del("Authorization")
+	}
 	cookies := r.Cookies()
 	r.Header.Del("Cookie")
 	for _, cookie := range cookies {

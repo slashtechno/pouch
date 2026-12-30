@@ -1,26 +1,23 @@
 package cli
 
-// Which boxes a command works on, and where the CLI keeps its files.
-//
-// Boxes are in one of several places: on this computer, with no server at
-// all (see internal/server/local.go), or on a pouch server this computer
-// has signed in to. "pouch use" chooses the place for commands from then
-// on, and --on chooses it for one command.
+// config.json, where the CLI remembers sign-ins and choices, and the
+// config command that asks for the choices. Choosing where a command's
+// boxes are ("pouch use", --on) is in place.go.
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"charm.land/huh/v2"
+	"github.com/spf13/cobra"
 
 	"github.com/slashtechno/pouch/internal/client"
 	"github.com/slashtechno/pouch/internal/paths"
-	"github.com/slashtechno/pouch/internal/server"
-	"github.com/slashtechno/pouch/internal/vm"
 )
 
 // "pouch status" prints these paths.
@@ -35,6 +32,12 @@ type config struct {
 	// boxes on this computer.
 	Use     string   `json:"use"`
 	Servers []signIn `json:"servers"`
+
+	// What "pouch config" chose about copying coding agents' settings
+	// into boxes (see agentsettings.go). Both are empty until someone
+	// chooses otherwise, which means: copy everything, into every new box.
+	SkipSettings           []string `json:"skip_settings,omitempty"`
+	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
 }
 
 // signIn is this computer's sign-in to one server, made by "pouch login".
@@ -102,44 +105,6 @@ func (s signIn) client() *client.Client {
 	return &client.Client{Server: s.Server, Token: s.Token}
 }
 
-// localPlace is how "this computer" is written for "pouch use" and --on.
-const localPlace = "local"
-
-// on is the --on flag: the place for one command, whatever "pouch use"
-// says.
-var on string
-
-// place works out where this command's boxes are: --on, then POUCH_ON in
-// the environment, then what "pouch use" chose. onServer is false when
-// they are on this computer.
-func place() (s signIn, onServer bool, err error) {
-	cfg, err := readConfig()
-	if err != nil {
-		return signIn{}, false, err
-	}
-	typed := on
-	fromEnv := false
-	if typed == "" {
-		typed = os.Getenv("POUCH_ON")
-		fromEnv = typed != ""
-	}
-	if typed == "" {
-		typed = cfg.Use
-	}
-	if typed == "" || strings.ToLower(typed) == localPlace {
-		return signIn{}, false, nil
-	}
-	s, err = cfg.signInFor(typed)
-	if err != nil {
-		if fromEnv {
-			// Say where the name came from: nobody typed it on this command.
-			err = fmt.Errorf("POUCH_ON is set to %s in this shell, but %w", typed, err)
-		}
-		return signIn{}, false, err
-	}
-	return s, true, nil
-}
-
 // writeFile writes a file only you can read, making its folder if needed.
 // The content goes to a temporary file that is then renamed into place, so
 // another pouch command reading at the same moment sees the old file or
@@ -171,82 +136,74 @@ func writeFile(path string, content []byte) error {
 	return err
 }
 
-// whereBoxesAre finishes the sentence "your boxes are …". It is called
-// after connect has succeeded, so place cannot fail here.
-func whereBoxesAre() string {
-	s, onServer, _ := place()
-	if !onServer {
-		return "on this computer"
+// configCommand is "pouch config": the choices about copying settings
+// that are remembered, in config.json.
+func configCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "config",
+		Short: "Choose which coding agent settings go into boxes",
+		Long: "Shows the settings and skills that coding agents keep on this computer\n" +
+			"as a checklist of what to copy into boxes, and asks whether pouch new\n" +
+			"copies them into new boxes. The answers are remembered.",
+		Args:    argCount(0, 0),
+		GroupID: "boxes",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !interactive() {
+				return fmt.Errorf("this asks questions, so it needs a terminal; the answers are skip_settings and skip_settings_in_new_boxes in %s", configPath())
+			}
+			cfg, err := readConfig()
+			if err != nil {
+				return err
+			}
+			// Everything on this computer is offered, skipped or not.
+			found, err := findSettings(nil)
+			if err != nil {
+				return err
+			}
+			var options []huh.Option[string]
+			for _, name := range found.all() {
+				options = append(options, huh.NewOption("~/"+name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+			}
+			var chosen []string
+			intoNew := !cfg.SkipSettingsInNewBoxes
+			questions := []huh.Field{
+				huh.NewConfirm().Title("Copy your coding agents' settings into every new box?").
+					Description("Either way, pouch copy-settings <box> copies them when you ask.").
+					Affirmative("Yes").Negative("No").Value(&intoNew),
+			}
+			if len(options) > 0 {
+				questions = append(questions, huh.NewMultiSelect[string]().Title("Which ones?").
+					Description("Space ticks and unticks, Enter saves.").
+					Options(options...).Value(&chosen))
+			}
+			if err := huh.NewForm(huh.NewGroup(questions...)).Run(); err != nil {
+				return err
+			}
+			// Read again: pouch login or pouch use in another terminal
+			// may have changed the file while the questions were open.
+			if cfg, err = readConfig(); err != nil {
+				return err
+			}
+			cfg.SkipSettingsInNewBoxes = !intoNew
+			// What was not offered, because it is not on this computer
+			// right now, stays as it was.
+			var skip []string
+			for _, name := range cfg.SkipSettings {
+				if !slices.Contains(found.all(), name) {
+					skip = append(skip, name)
+				}
+			}
+			for _, name := range found.all() {
+				if !slices.Contains(chosen, name) {
+					skip = append(skip, name)
+				}
+			}
+			cfg.SkipSettings = skip
+			if err := saveConfig(cfg); err != nil {
+				return err
+			}
+			done("Saved your choices")
+			return nil
+		},
 	}
-	return "on " + hostOf(s.Server)
-}
-
-// hostOf shortens https://pouch.example.dev to pouch.example.dev.
-func hostOf(address string) string {
-	if parsed, err := url.Parse(address); err == nil && parsed.Host != "" {
-		return parsed.Host
-	}
-	return address
-}
-
-// connect returns a client for the place in use: a server, or the boxes
-// on this computer.
-func connect() (*client.Client, error) {
-	s, onServer, err := place()
-	if err != nil {
-		return nil, err
-	}
-	if onServer {
-		return s.client(), nil
-	}
-	return connectLocal()
-}
-
-// connectServer is connect for commands that only make sense with a
-// server: web addresses and other people.
-func connectServer() (*client.Client, error) {
-	s, onServer, err := place()
-	if err != nil {
-		return nil, err
-	}
-	if !onServer {
-		return nil, errors.New("this needs a pouch server, and your boxes are on this computer. " +
-			"Sign in to a server with: pouch login <address>")
-	}
-	return s.client(), nil
-}
-
-// localStop ends the server that connectLocal started, if it started one.
-var localStop func()
-
-// stopLocal is called when a command is over, or hands over to ssh.
-func stopLocal() {
-	if localStop != nil {
-		localStop()
-		localStop = nil
-	}
-}
-
-// connectLocal runs the server's code inside this command, for the boxes
-// on this computer.
-func connectLocal() (*client.Client, error) {
-	// What a server would print goes to a file instead of the terminal.
-	if err := os.MkdirAll(paths.State(), 0o700); err != nil {
-		return nil, err
-	}
-	logFile, err := os.OpenFile(localLogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	log.SetOutput(logFile)
-
-	address, token, stop, err := server.StartLocal()
-	if errors.Is(err, vm.ErrNotInstalled) {
-		return nil, fmt.Errorf("%w\n\nOr, to use boxes on a pouch server instead of this computer: pouch login <address>", err)
-	}
-	if err != nil {
-		return nil, err
-	}
-	localStop = stop
-	return &client.Client{Server: address, Token: token}, nil
 }

@@ -221,12 +221,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveApp(w, r, a)
 		return
 	}
-	if strings.HasSuffix(host, "."+s.cfg.AppDomain) && host != s.url.Hostname() {
+	if s.isAppHostname(host) {
 		// An app's address with no app behind it, not pouch's own pages.
 		s.renderMessage(w, http.StatusNotFound, "There is no app at this address", "It may have been removed, or the address may be mistyped.")
 		return
 	}
 	s.crossOrigin.Handler(s.mux).ServeHTTP(w, r)
+}
+
+// appHostname is the address under the app domain for a name: with the
+// usual settings, "shop" gives shop.pouch.example.dev.
+func (s *Server) appHostname(name string) string {
+	return s.cfg.AppPrefix + name + "." + s.cfg.AppDomain
+}
+
+// isAppHostname reports whether a hostname is one that appHostname could
+// give, and so can only ever belong to an app.
+func (s *Server) isAppHostname(host string) bool {
+	return strings.HasPrefix(host, s.cfg.AppPrefix) && strings.HasSuffix(host, "."+s.cfg.AppDomain) && host != s.url.Hostname()
 }
 
 // hostOnly drops the port from a Host header and lowercases the rest.

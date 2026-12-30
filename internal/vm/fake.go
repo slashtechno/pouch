@@ -99,3 +99,7 @@ func (f *fakeVM) Exec(ctx context.Context, name, stdin string, command ...string
 	}
 	return "", nil
 }
+
+func (f *fakeVM) SSHPort(ctx context.Context, name string) (int, error) {
+	return 0, fmt.Errorf("the box %s is a pretend one (POUCH_VM=fake), which cannot be connected to", name)
+}

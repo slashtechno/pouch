@@ -1,128 +1,192 @@
-#!/bin/bash
-# box: a few short commands for living in a pouch box.
-#
-# It is a thin layer over two tools that are already installed:
-#   mise        installs developer tools
-#   pitchfork   keeps background processes running
-# Both can be used directly too, with one exception: box writes Pitchfork's
-# main config file itself, so add your own Pitchfork daemons in a project's
-# pitchfork.toml instead of editing that file.
-set -e
+#!/usr/bin/python3
+"""box: keeps commands running in a pouch box, also after it restarts.
 
-# Each kept command is one small file here, named after it.
-kept=$HOME/.config/pouch/kept
-# box writes this file from those. Pitchfork reads it.
-pitchfork_config=$HOME/.config/pitchfork/config.toml
+It is a thin layer over Pitchfork, which is already installed and does the
+work. Pitchfork can be used directly too, with one exception: box writes
+Pitchfork's main config file itself, so add your own Pitchfork daemons in a
+project's pitchfork.toml instead of editing that file.
 
-usage() {
-  echo "Usage:"
-  echo "  box add <tool>...           install a tool, for example: box add go"
-  echo "  box keep <name> <command>   keep a command running, also after restarts"
-  echo "  box ls                      what is being kept running"
-  echo "  box logs <name>             show a kept command's output"
-  echo "  box restart <name>          restart a kept command"
-  echo "  box rm <name>               stop keeping a command running"
-  echo ""
-  echo "Examples:"
-  echo "  box add go python@3.13"
-  echo "  box keep web npm run dev"
-  echo "  box keep api 'uv run server.py --title \"My API\"'"
-  echo ""
-  echo "A kept command runs from the folder you were in when you kept it. If it"
-  echo "has quotes of its own, put the whole command in single quotes."
-}
+Installing tools is not box's job: that is mise, under its own name
+("mise use -g go").
 
-# Writes Pitchfork's config again from the files in $kept.
-write_pitchfork_config() {
-  mkdir -p "$kept" "$(dirname "$pitchfork_config")"
-  echo "# Written by \"box keep\" and \"box rm\". Edits here are overwritten." > "$pitchfork_config"
-  for file in "$kept"/*; do
-    if [ -f "$file" ]; then
-      echo "" >> "$pitchfork_config"
-      echo "[daemons.$(basename "$file")]" >> "$pitchfork_config"
-      cat "$file" >> "$pitchfork_config"
-    fi
-  done
-}
+This runs on the Python that comes with the system, with nothing added, so
+that no tool a person installs or removes can break it.
+"""
 
-# Stops with a message unless $1 is the name of a kept command.
-need_kept() {
-  if [ -z "$1" ]; then
-    usage
-    exit 1
-  fi
-  if [ ! -f "$kept/$1" ]; then
-    echo "Nothing named \"$1\" is being kept running. See: box ls"
-    exit 1
-  fi
-}
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
-case "$1" in
-  add)
-    shift
-    if [ -z "$1" ]; then
-      usage
-      exit 1
-    fi
-    mise use -g "$@"
-    ;;
+USAGE = """Usage:
+  box keep <name> <command>   keep a command running, also after restarts
+  box ls                      what is being kept running
+  box logs <name>             show a kept command's output; --tail follows it
+  box restart <name>          restart a kept command
+  box rm <name>               stop keeping a command running
 
-  keep)
-    name=$2
-    if [ -z "$name" ] || [ -z "$3" ]; then
-      usage
-      exit 1
-    fi
-    if ! echo "$name" | grep -q -E '^[a-z0-9-]+$'; then
-      echo "A name can use lowercase letters, digits and dashes, for example: box keep web npm start"
-      exit 1
-    fi
-    shift 2
-    command="$*"
-    mkdir -p "$kept"
-    # Triple quotes let the command contain ordinary quotes.
-    echo "run = '''$command'''" > "$kept/$name"
-    echo "dir = '''$(pwd)'''" >> "$kept/$name"
-    echo "boot_start = true" >> "$kept/$name"
-    write_pitchfork_config
-    pitchfork stop "$name" > /dev/null 2>&1 || true
-    pitchfork start "$name"
-    echo "Kept. It will start again whenever this box does. See its output with: box logs $name"
-    ;;
+Examples:
+  box keep web npm run dev
+  box keep api 'uv run server.py --title "My API"'
 
-  rm)
-    need_kept "$2"
-    pitchfork stop "$2" > /dev/null 2>&1 || true
-    rm "$kept/$2"
-    write_pitchfork_config
+A kept command runs from the folder you were in when you kept it. If it
+has quotes of its own, put the whole command in single quotes.
+
+Tools are installed with mise:
+  mise use -g go python@3.13   install
+  mise unuse -g go             remove"""
+
+# What is being kept running: {"web": {"run": "npm run dev", "dir": "/home/dev/shop"}}
+KEPT_FILE = Path.home() / ".config/pouch/kept.json"
+# box writes this file from that one. Pitchfork reads it.
+PITCHFORK_CONFIG = Path.home() / ".config/pitchfork/config.toml"
+
+
+def fail(message):
+    """Ends box with a message for the person."""
+    print(message)
+    sys.exit(1)
+
+
+def write(path, text):
+    """Replaces a file in one step, so nothing ever reads half of one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    unfinished = path.with_name(path.name + ".writing")
+    unfinished.write_text(text)
+    unfinished.replace(path)
+
+
+def one_at_a_time():
+    """Makes a second "box keep" or "box rm" wait until this one has ended,
+    so that neither undoes the other's change."""
+    KEPT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(KEPT_FILE.with_name("lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock  # held for as long as the caller keeps this
+
+
+def read_kept():
+    if not KEPT_FILE.exists():
+        return {}
+    try:
+        return json.loads(KEPT_FILE.read_text())
+    except ValueError:
+        fail(f"{KEPT_FILE} is damaged. Mend it, or delete it and keep your commands again.")
+
+
+def write_kept(kept):
+    """Saves what is kept, and writes Pitchfork's config to match."""
+    write(KEPT_FILE, json.dumps(kept, indent=2) + "\n")
+
+    lines = ['# Written by "box keep" and "box rm". Edits here are overwritten.']
+    for name, command in kept.items():
+        # A string written by json.dumps is also a valid string in this
+        # file's format (TOML), whatever quotes the command contains. (keep
+        # has refused the few invisible characters for which that is not so.)
+        lines += [
+            "",
+            f"[daemons.{name}]",
+            "run = " + json.dumps(command["run"], ensure_ascii=False),
+            "dir = " + json.dumps(command["dir"], ensure_ascii=False),
+            "boot_start = true",
+        ]
+    write(PITCHFORK_CONFIG, "\n".join(lines) + "\n")
+
+
+def pitchfork(*arguments, quiet=False):
+    """Runs Pitchfork and reports whether it succeeded."""
+    output = subprocess.DEVNULL if quiet else None
+    return subprocess.run(["pitchfork", *arguments], stdout=output, stderr=output).returncode == 0
+
+
+def daemon(name):
+    """Pitchfork's full name for a kept command. Its short names can also
+    mean a daemon from a project's own pitchfork.toml; box never means those."""
+    return "global/" + name
+
+
+def need_kept(arguments):
+    """Returns the name in the arguments, if it is one being kept running."""
+    if not arguments:
+        fail(USAGE)
+    # "box ls" shows Pitchfork's full names, so accept those as well.
+    name = arguments[0].removeprefix("global/")
+    if name not in read_kept():
+        fail(f'Nothing named "{name}" is being kept running. See: box ls')
+    return name
+
+
+def keep(arguments):
+    if len(arguments) < 2:
+        fail(USAGE)
+    name = arguments[0]
+    # A name becomes a section of Pitchfork's config and an argument to it.
+    # Pitchfork runs under the name "pitchfork" itself.
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) or name == "pitchfork":
+        fail("A name can use lowercase letters, digits and single dashes, for example: box keep web npm start")
+    command = {"run": " ".join(arguments[1:]), "dir": os.getcwd()}
+    if not (command["run"] + command["dir"]).isprintable():
+        fail("The command or this folder's name has a character that cannot be shown, such as a new line. Put the command in a script and keep that.")
+
+    lock = one_at_a_time()
+    kept = read_kept()
+    kept[name] = command
+    write_kept(kept)
+
+    pitchfork("stop", daemon(name), quiet=True)
+    if not pitchfork("start", daemon(name)):
+        fail(f"It did not start, and will be tried again when this box starts. Fix the command and keep it again, or: box rm {name}")
+    print(f"Kept. It will start again whenever this box does. See its output with: box logs {name}")
+
+
+def remove(arguments):
+    lock = one_at_a_time()
+    name = need_kept(arguments)
+    pitchfork("stop", daemon(name), quiet=True)
+    kept = read_kept()
+    del kept[name]
+    write_kept(kept)
     # Takes the stopped command off "box ls".
-    pitchfork clean > /dev/null 2>&1 || true
-    echo "No longer keeping $2 running."
-    ;;
+    pitchfork("clean", "--daemon", daemon(name), quiet=True)
+    print(f"No longer keeping {name} running.")
 
-  ls)
-    pitchfork list
-    ;;
 
-  logs)
-    need_kept "$2"
-    shift
-    pitchfork logs "$@"
-    ;;
+def main():
+    command, arguments = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("help", [])
+    if command in ("help", "--help", "-h"):
+        print(USAGE)
+        return
+    # Under sudo this would be root's commands, and Pitchfork is not there.
+    if os.geteuid() == 0 or not shutil.which("pitchfork"):
+        fail("Run box as yourself, without sudo, in a shell that has pitchfork (a new terminal does).")
 
-  restart)
-    need_kept "$2"
-    pitchfork restart "$2"
-    ;;
+    worked = True
+    if command == "keep":
+        keep(arguments)
+    elif command == "rm":
+        remove(arguments)
+    elif command == "ls":
+        worked = pitchfork("list")
+    elif command == "logs":
+        # Anything after the name, such as --tail, goes to Pitchfork.
+        name = need_kept(arguments)
+        worked = pitchfork("logs", daemon(name), *arguments[1:])
+    elif command == "restart":
+        worked = pitchfork("restart", daemon(need_kept(arguments)))
+    else:
+        fail(f'box has no command "{command}".\n\n{USAGE}')
+    if not worked:
+        sys.exit(1)
 
-  help | --help | -h | "")
-    usage
-    ;;
 
-  *)
-    echo "box has no command \"$1\"."
-    echo ""
-    usage
-    exit 1
-    ;;
-esac
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass  # Ctrl-C, for example out of "box logs web --tail"
+    except OSError as problem:  # a file or folder box could not use
+        fail(f"box could not finish: {problem}")

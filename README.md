@@ -45,8 +45,8 @@ pouch rm shop               # delete it
 `pouch --help` has the rest.
 
 Inside a box you are the user `dev`, with `sudo`. Docker, git, gh, node,
-bun, uv and python3 are there. `claude`, `codex`, `opencode`, `gemini` and
-`amp` install themselves the first time you run them.
+bun, uv and python3 are there. Coding agents such as `claude` and `codex`
+install themselves the first time you run them.
 
 [Using pouch](docs/using-pouch.md) covers editors, git and agents.
 [Running a server](docs/running-a-server.md) is for boxes that stay up, web

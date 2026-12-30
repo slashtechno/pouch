@@ -6,14 +6,16 @@ their own computer. It is theirs to change and safe to break.
 
 - You are the user `dev`. `sudo` needs no password. Docker is installed and
   running.
-- Install developer tools with `box add <tool>` (for example
-  `box add python@3.13 go`). The coding agents claude, codex, opencode,
-  gemini and amp install themselves the first time they are run.
+- Install developer tools with mise: `mise use -g <tool>` (for example
+  `mise use -g python@3.13 go`), and remove one with `mise unuse -g <tool>`.
+  The coding agents claude, codex, opencode, gemini, amp and pi install
+  themselves the first time they are run.
 - System packages come from `sudo apt-get install`.
 - To keep a server or worker running, use `box keep <name> <command>` from
   the project folder. It restarts with the box. Do not use `nohup`, `&` or
   tmux for things that should stay up. `box ls` and `box logs <name>` show
-  what is running, and `box help` lists the rest.
+  what is running, `box rm <name>` stops keeping one, and `box help` lists
+  the rest.
 - You cannot open a port to the outside from in here. The person does that
   from their own computer. The box name is what `hostname` prints here:
   - `pouch forward <box name> <port>` makes the port reachable at

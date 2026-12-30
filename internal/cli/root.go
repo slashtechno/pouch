@@ -1,7 +1,7 @@
 // Package cli is the pouch command. Every command is a thin client of the
 // HTTP API (internal/client), whether that API is a real server's or, for
 // boxes on this computer, the same code run inside the command (see
-// config.go). The exception is "pouch server", which is the server.
+// place.go). The exception is "pouch server", which is the server.
 package cli
 
 import (
@@ -28,7 +28,7 @@ func Execute() int {
 			"switches between the two.",
 		Example: "  pouch new shop\n  pouch ssh shop\n  pouch ls",
 	}
-	root.PersistentFlags().StringVar(&on, "on", "", "run this one command in another `place`: local, or a server's address")
+	root.PersistentFlags().StringVar(&on, "on", "", "run this one command in another place: local, or a server's address")
 	// List commands in the order they are added here, which is roughly the
 	// order people need them, rather than alphabetically.
 	cobra.EnableCommandSorting = false
@@ -39,6 +39,7 @@ func Execute() int {
 	)
 	root.AddCommand(boxCommands()...)
 	root.AddCommand(sshCommands()...)
+	root.AddCommand(copySettingsCommand(), configCommand())
 	root.AddCommand(accountCommands()...)
 	root.AddCommand(appCommands()...)
 	root.AddCommand(userCommand(), serverCommand())

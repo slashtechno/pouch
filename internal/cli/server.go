@@ -29,6 +29,7 @@ func serverCommand() *cobra.Command {
 			"                            (default ~/.local/share/pouch/server)\n" +
 			"  POUCH_APP_DOMAIN          apps are served at <box>.<this>\n" +
 			"                            (default the host in POUCH_URL)\n" +
+			"  POUCH_APP_PREFIX          with pouch-, at pouch-<box>.<app domain> instead\n" +
 			"  POUCH_ADMIN               username of the admin (default admin)\n" +
 			"  POUCH_MAX_BOXES           boxes per member (default 5)\n" +
 			"  POUCH_BOX_CPUS            CPUs per box (default 2)\n" +
