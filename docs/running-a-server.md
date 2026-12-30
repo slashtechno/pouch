@@ -163,10 +163,10 @@ carry over.
 
 Settings are lines in `deploy/.env`; `docker compose up -d` applies a
 change. `docker compose exec pouch pouch server run --help` lists them.
-The ones you are most likely to want are `POUCH_BOX_CPUS` and
-`POUCH_BOX_MEMORY_GB` (per box) and `POUCH_BOX_DISK_GB`.
-Memory and disk are ceilings: a box takes only what it uses. They apply to
-boxes made afterwards.
+The ones you are most likely to want are `POUCH_BOX_CPUS`,
+`POUCH_BOX_MEMORY_GB` and `POUCH_BOX_DISK_GB`, each per box. Memory and
+disk are ceilings: a box takes only what it uses. They apply to boxes made
+afterwards.
 
 To upgrade, `git pull` and `docker compose up -d --build`. For every box
 this is a restart: apps and commands kept with `box keep` come back by

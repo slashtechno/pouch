@@ -21,10 +21,11 @@ func serverCommand() *cobra.Command {
 	run := &cobra.Command{
 		Use:   "run",
 		Short: "Run the server until stopped",
-		Long: "Settings are environment variables:\n\n" +
+		Long: "Settings are environment variables. An empty one counts as not set.\n\n" +
 			"  POUCH_URL                 address people use to reach the server\n" +
 			"                            (default http://localhost:7680)\n" +
-			"  POUCH_ADDR                address to listen on (default 127.0.0.1:7680)\n" +
+			"  POUCH_ADDR                address to listen on (default 127.0.0.1:7680);\n" +
+			"                            needs POUCH_URL set as well\n" +
 			"  POUCH_DATA                folder for the database and box disks\n" +
 			"                            (default ~/.local/share/pouch/server)\n" +
 			"  POUCH_APP_DOMAIN          apps are served at <box>.<this>\n" +

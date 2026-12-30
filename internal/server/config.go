@@ -47,8 +47,13 @@ type Config struct {
 }
 
 // ConfigFromEnv fills in a Config, using defaults that suit running pouch
-// on your own computer.
+// on your own computer. A setting that is empty counts as not set.
 func ConfigFromEnv() (Config, error) {
+	// The default POUCH_URL has the default port in it, so it is wrong as
+	// soon as the server listens anywhere else.
+	if os.Getenv("POUCH_ADDR") != "" && os.Getenv("POUCH_URL") == "" {
+		return Config{}, errors.New("POUCH_ADDR is set, so set POUCH_URL as well: the address people use to reach this server, such as https://pouch.example.dev")
+	}
 	c := Config{
 		Addr:    env("POUCH_ADDR", "127.0.0.1:7680"),
 		DataDir: env("POUCH_DATA", filepath.Join(paths.Data(), "server")),
@@ -62,6 +67,18 @@ func ConfigFromEnv() (Config, error) {
 		OIDCIssuer:       os.Getenv("POUCH_OIDC_ISSUER"),
 		OIDCClientID:     os.Getenv("POUCH_OIDC_CLIENT_ID"),
 		OIDCClientSecret: os.Getenv("POUCH_OIDC_CLIENT_SECRET"),
+	}
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Path != "" {
+		return Config{}, fmt.Errorf("POUCH_URL must look like https://pouch.example.dev, with nothing after the hostname, got %q", c.URL)
+	}
+	c.AppDomain = u.Hostname()
+	if domain := os.Getenv("POUCH_APP_DOMAIN"); domain != "" {
+		c.AppDomain = strings.ToLower(domain)
+		// Checked as the hostname an app would get.
+		if !hostnamePattern.MatchString("shop." + c.AppDomain) {
+			return Config{}, fmt.Errorf("POUCH_APP_DOMAIN must be a domain alone, such as example.dev, without https:// or a *, got %q", domain)
+		}
 	}
 	if !api.ValidName(c.Admin) {
 		return Config{}, fmt.Errorf("POUCH_ADMIN is %q, but usernames are %s", c.Admin, api.NameRule)
@@ -79,23 +96,11 @@ func ConfigFromEnv() (Config, error) {
 			return Config{}, errors.New("with POUCH_OIDC_ISSUER, set POUCH_ADMIN to your own username at the provider; that user becomes the admin")
 		}
 	}
-	var err error
 	if err = boxSettingsFromEnv(&c); err != nil {
 		return Config{}, err
 	}
 	if c.MaxBoxes, err = envInt("POUCH_MAX_BOXES", 5); err != nil {
 		return Config{}, err
-	}
-	u, err := url.Parse(c.URL)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Path != "" {
-		return Config{}, fmt.Errorf("POUCH_URL must look like https://pouch.example.dev, with nothing after the hostname, got %q", c.URL)
-	}
-	c.AppDomain = u.Hostname()
-	if domain := os.Getenv("POUCH_APP_DOMAIN"); domain != "" {
-		c.AppDomain = strings.ToLower(domain)
-		if !hostnamePattern.MatchString("shop." + c.AppDomain) {
-			return Config{}, fmt.Errorf("POUCH_APP_DOMAIN must be a domain alone, such as example.dev, without https:// or a *, got %q", domain)
-		}
 	}
 	return c, nil
 }
