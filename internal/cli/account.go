@@ -290,9 +290,7 @@ func printStatus(ctx context.Context) {
 			fmt.Printf("Boxes should live on %s, but that is not working:\n\n  %s\n\n", hostOf(s.Server), sentence(err))
 		} else {
 			fmt.Printf("Boxes live on %s, where you are signed in as %s.\n", hostOf(s.Server), s.User)
-			if me.VM != "" { // an older server does not say
-				fmt.Printf("They are %s.\n", kindNames[me.VM])
-			}
+			fmt.Printf("They are %s.\n", kindNames[me.VM])
 		}
 	}
 	// The other places, and how to get to them.

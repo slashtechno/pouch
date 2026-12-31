@@ -142,8 +142,11 @@ Containers are the lighter choice and virtual machines the safer one. On a Mac,
 all containers share the memory of the one virtual machine that Docker itself runs
 in, and that is also the most they can use together.
 
-In Docker you see one container, `pouch-boxes`, with all your boxes inside it. It
-keeps them away from your other containers, and stopping it stops them all.
+On your own computer there are three layers. Your Docker runs one container,
+`pouch-boxes`; stopping it stops all boxes. Podman in there runs each box as a
+container, and each box has its own Docker. Root in a box is an ordinary user outside
+it, which Docker calls
+[user namespace remapping](https://docs.docker.com/engine/security/userns-remap/).
 
 For virtual machines on your own computer, install
 [microsandbox](https://microsandbox.dev) with

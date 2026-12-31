@@ -2,7 +2,7 @@
 # Stands in for a coding agent that is not installed yet.
 #
 # setup.sh links this script under the names claude, codex, opencode,
-# gemini, amp and pi. Typing one of those names runs this, which installs the
+# agy, amp and pi. Typing one of those names runs this, which installs the
 # real tool and starts it. From then on the real tool is found first,
 # because mise's folder comes earlier in PATH than this script's.
 tool=$(basename "$0")

@@ -6,13 +6,16 @@
 FROM debian:13-slim AS podman
 # e2fsprogs makes the boxes' disks. Podman needs nftables to connect boxes to the
 # internet. docker.go needs procps and socat. The echo gives Podman user IDs to
-# hand out; each box takes 65536.
+# hand out; each box takes 65536. The printf moves boxes off Podman's usual network:
+# where "docker" is really Podman, this container is on that one itself.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates e2fsprogs nftables podman procps socat \
  && rm -rf /var/lib/apt/lists/* \
  && echo "containers:1000000:100000000" > /etc/subuid \
- && cp /etc/subuid /etc/subgid
+ && cp /etc/subuid /etc/subgid \
+ && mkdir -p /etc/containers/containers.conf.d \
+ && printf '[network]\ndefault_subnet = "10.213.0.0/16"\n' > /etc/containers/containers.conf.d/pouch.conf
 
 FROM golang:1.27 AS build
 WORKDIR /src

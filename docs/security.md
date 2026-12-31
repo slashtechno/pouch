@@ -67,6 +67,6 @@ themselves never leave your computer.
 ## Post-quantum
 
 Boxes accept only post-quantum key exchange for SSH, so a session recorded today
-cannot be decrypted later by a quantum computer. That takes OpenSSH 9.0 or newer
+cannot be decrypted later by a quantum computer. That takes OpenSSH 9.9 or newer
 on your side. Host and login keys are still Ed25519, because OpenSSH has no
 post-quantum kind yet.

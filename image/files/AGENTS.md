@@ -8,7 +8,7 @@ theirs to change and safe to break.
   running.
 - Install developer tools with mise: `mise use -g <tool>` (for example
   `mise use -g python@3.13 go`), and remove one with `mise unuse -g <tool>`.
-  The coding agents claude, codex, opencode, gemini, amp and pi install
+  The coding agents claude, codex, opencode, agy, amp and pi install
   themselves the first time they are run.
 - System packages come from `sudo apt-get install`.
 - To keep a server or worker running, use `box keep <name> <command>` from

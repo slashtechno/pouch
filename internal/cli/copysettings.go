@@ -50,7 +50,7 @@ var copiedSettings = []agentSettings{
 	},
 	{
 		name:         "Codex",
-		paths:        []string{".codex/prompts", ".codex/skills"},
+		paths:        []string{".codex/skills"}, // where Codex's own installer puts them
 		instructions: ".codex/AGENTS.md",
 	},
 	{
@@ -62,7 +62,7 @@ var copiedSettings = []agentSettings{
 		},
 		instructions: ".pi/agent/AGENTS.md",
 	},
-	{ // The skills folder that Codex, Pi, OpenCode, Amp and Gemini share.
+	{ // The skills folder that Codex, Pi, OpenCode, Amp and agy share.
 		name:  "Shared skills",
 		paths: []string{".agents/skills"},
 	},

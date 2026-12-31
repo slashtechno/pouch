@@ -31,7 +31,7 @@ const (
 	// helperImage ends in a number. Raise it after changing the podman part of
 	// the Dockerfile, or the options of "docker run" below. The next command then
 	// replaces the container, which stops every box.
-	helperImage = helperName + ":1"
+	helperImage = helperName + ":2"
 )
 
 // ErrNoDocker is returned when Docker is missing or not running.
@@ -47,7 +47,10 @@ func NewPodmanInDocker(ctx context.Context) (VM, error) {
 		return nil, fmt.Errorf("%w\n\nWhat went wrong: %v", ErrNoDocker, err)
 	}
 	p := &podmanVM{inDocker: true}
-	state, _ := docker(ctx, "inspect", "--format", "{{.Config.Image}} {{.State.Running}}", helperName)
+	// The label says that pouch made the container, and which version of it. The
+	// image's name would not do: where "docker" is really Podman, it gets
+	// "localhost/" in front.
+	state, _ := docker(ctx, "inspect", "--format", `{{index .Config.Labels "pouch"}} {{.State.Running}}`, helperName)
 	switch strings.TrimSpace(state) {
 	case helperImage + " true":
 		return p, nil
@@ -69,8 +72,8 @@ func NewPodmanInDocker(ctx context.Context) (VM, error) {
 			docker(ctx, "stop", helperName)
 			docker(ctx, "rm", helperName)
 		}
-		// The options are explained in deploy/compose.yaml, which has the same.
-		_, err := docker(ctx, "run", "--detach", "--name", helperName, "--init",
+		// All but the label are explained in deploy/compose.yaml.
+		_, err := docker(ctx, "run", "--detach", "--name", helperName, "--label=pouch="+helperImage, "--init",
 			"--privileged", "--cgroupns=host", "--tmpfs=/run", "--volume=/dev:/dev",
 			"--volume="+helperName+":"+boxesDir,
 			"--volume="+helperName+"-podman:/var/lib/containers",

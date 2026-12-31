@@ -38,7 +38,7 @@ BASHRC
 mkdir -p ~/.claude ~/.codex ~/.gemini ~/.config/opencode ~/.config/amp ~/.pi/agent
 ln -s /etc/pouch/AGENTS.md ~/.claude/CLAUDE.md
 ln -s /etc/pouch/AGENTS.md ~/.codex/AGENTS.md
-ln -s /etc/pouch/AGENTS.md ~/.gemini/GEMINI.md
+ln -s /etc/pouch/AGENTS.md ~/.gemini/GEMINI.md # agy reads it here
 ln -s /etc/pouch/AGENTS.md ~/.config/opencode/AGENTS.md
 ln -s /etc/pouch/AGENTS.md ~/.config/amp/AGENTS.md
 ln -s /etc/pouch/AGENTS.md ~/.pi/agent/AGENTS.md

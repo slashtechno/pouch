@@ -79,7 +79,7 @@ chmod +x /usr/local/bin/install-on-first-use
 ln -s install-on-first-use /usr/local/bin/claude
 ln -s install-on-first-use /usr/local/bin/codex
 ln -s install-on-first-use /usr/local/bin/opencode
-ln -s install-on-first-use /usr/local/bin/gemini
+ln -s install-on-first-use /usr/local/bin/agy
 ln -s install-on-first-use /usr/local/bin/amp
 ln -s install-on-first-use /usr/local/bin/pi
 

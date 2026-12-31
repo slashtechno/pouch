@@ -9,7 +9,8 @@ away from your own computer.
 ## Start
 
 You need [Go](https://go.dev/dl/) to build pouch, and Docker to run boxes: on a
-Mac, [OrbStack](https://orbstack.dev) or Docker Desktop.
+Mac, [OrbStack](https://orbstack.dev) or Docker Desktop. Connecting to a box takes
+OpenSSH 9.9 or newer (`ssh -V`).
 
 ```sh
 go install github.com/slashtechno/pouch/cmd/pouch@latest

@@ -71,7 +71,6 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data pag
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	// No other page may show these inside a frame. Otherwise an app could
 	// lay an invisible "approve" button under something worth clicking.
-	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.WriteHeader(status)
 	data.ServerURL = s.cfg.URL

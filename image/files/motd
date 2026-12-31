@@ -2,7 +2,7 @@
   This is a pouch box: yours to keep, and safe to break.
 
     docker, git, gh, node, bun, uv and python3 are installed.
-    claude, codex, opencode, gemini, amp and pi install themselves the
+    claude, codex, opencode, agy, amp and pi install themselves the
     first time you run them.
 
     mise use -g go             install another tool
