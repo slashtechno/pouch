@@ -150,7 +150,12 @@ func sshCommands() []*cobra.Command {
 			}
 			defer conn.Close()
 			// Copy bytes both ways until either side hangs up.
-			go io.Copy(conn, os.Stdin)
+			// Closing here matters when ssh is killed: a quiet box sends nothing,
+			// so the copy below would otherwise wait for ever.
+			go func() {
+				io.Copy(conn, os.Stdin)
+				conn.Close()
+			}()
 			io.Copy(os.Stdout, conn)
 			return nil
 		},
