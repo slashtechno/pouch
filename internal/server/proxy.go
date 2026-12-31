@@ -192,12 +192,20 @@ func (s *Server) removePouchSecrets(r *http.Request) {
 	if strings.HasPrefix(bearerToken(r), "pouch_") {
 		r.Header.Del("Authorization")
 	}
-	cookies := r.Cookies()
-	r.Header.Del("Cookie")
-	for _, cookie := range cookies {
-		if !strings.HasPrefix(strings.TrimPrefix(cookie.Name, "__Host-"), "pouch_") {
-			r.AddCookie(cookie)
+	// Worked on as text: Go's own cookie functions drop values that browsers
+	// send but the standard does not allow, such as JSON.
+	var kept []string
+	for _, header := range r.Header.Values("Cookie") {
+		for cookie := range strings.SplitSeq(header, ";") {
+			cookie = strings.TrimSpace(cookie)
+			if cookie != "" && !strings.HasPrefix(strings.TrimPrefix(cookie, "__Host-"), "pouch_") {
+				kept = append(kept, cookie)
+			}
 		}
+	}
+	r.Header.Del("Cookie")
+	if len(kept) > 0 {
+		r.Header.Set("Cookie", strings.Join(kept, "; "))
 	}
 }
 

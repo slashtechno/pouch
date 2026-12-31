@@ -37,12 +37,12 @@ func (s *Server) registerAPI() {
 	s.mux.HandleFunc("POST /api/ssh-keys", s.signedIn(s.handleAddSSHKey))
 
 	s.mux.HandleFunc("GET /api/boxes", s.signedIn(s.handleListBoxes))
-	s.mux.HandleFunc("POST /api/boxes", s.signedIn(s.handleNewBox))
 	s.mux.HandleFunc("GET /api/image", s.signedIn(s.handleImage))
 	s.mux.HandleFunc("GET /api/image/build", s.signedIn(s.handleBuildImage))
 	s.mux.HandleFunc("GET /api/boxes/{name}", s.signedIn(s.handleGetBox))
 	s.mux.HandleFunc("DELETE /api/boxes/{name}", s.signedIn(s.handleDeleteBox))
 	s.mux.HandleFunc("POST /api/boxes/{name}/{action}", s.signedIn(s.handleSetRunning))
+	s.mux.HandleFunc("GET /api/boxes/{name}/new", s.signedIn(s.handleNewBox))
 	s.mux.HandleFunc("GET /api/boxes/{name}/copy", s.signedIn(s.handleCopyBox))
 	s.mux.HandleFunc("GET /api/boxes/{name}/ssh", s.signedIn(s.handleSSH))
 	s.mux.HandleFunc("GET /api/boxes/{name}/backup", s.signedIn(s.handleBackup))

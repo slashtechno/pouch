@@ -67,7 +67,9 @@ func StartLocal() (address, token string, stop func(), err error) {
 	httpServer := &http.Server{Handler: s}
 	go httpServer.Serve(listener)
 	stop = func() {
-		s.finishRequests(httpServer, time.Minute)
+		// Long enough for a backup of a large box, which cannot be cut off
+		// without leaving the box stopped. A second Ctrl-C quits at once.
+		s.finishRequests(httpServer, time.Hour)
 		s.store.Close()
 	}
 	return cfg.URL, s.localToken, stop, nil

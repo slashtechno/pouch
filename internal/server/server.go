@@ -86,57 +86,50 @@ func New(cfg Config) (*Server, error) {
 	if err := os.Chmod(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := store.Open(filepath.Join(cfg.DataDir, "pouch.db"))
-	if err != nil {
-		return nil, fmt.Errorf("opening the database: %w", err)
-	}
-
-	var machines vm.VM
-	switch cfg.VM {
-	case "msb":
-		machines, err = vm.NewMsb(filepath.Join(cfg.DataDir, "vm"))
-	case "fake":
-		machines = vm.NewFake()
-	default:
-		err = fmt.Errorf("POUCH_VM must be msb or fake, got %q", cfg.VM)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	sshKey, err := loadOrCreateSSHKey(filepath.Join(cfg.DataDir, "server_ssh_key"))
-	if err != nil {
-		return nil, fmt.Errorf("preparing the server's SSH key: %w", err)
-	}
-
-	imageArchive, err := image.Archive()
-	if err != nil {
-		return nil, fmt.Errorf("packing the box image files: %w", err)
-	}
-	u, err := url.Parse(cfg.URL)
-	if err != nil {
-		return nil, err
-	}
-
 	s := &Server{
 		cfg:         cfg,
-		url:         u,
-		store:       db,
-		vm:          machines,
-		sshKey:      sshKey,
 		sshClients:  map[int64]*ssh.Client{},
 		tunnels:     map[io.Closer]int64{},
 		crossOrigin: http.NewCrossOriginProtection(),
 
 		wrongPasswords: map[string]int{},
 		lockedUntil:    map[string]time.Time{},
-
-		imageArchive: imageArchive,
-		imageTag:     image.Tag(imageArchive),
 	}
+	// Without a server, several commands may start at the same moment. Only
+	// one at a time may create the database and the rest.
+	unlock, err := s.lock(context.Background(), "start.up")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	if s.url, err = url.Parse(cfg.URL); err != nil {
+		return nil, err
+	}
+	if s.store, err = store.Open(filepath.Join(cfg.DataDir, "pouch.db")); err != nil {
+		return nil, fmt.Errorf("opening the database: %w", err)
+	}
+	switch cfg.VM {
+	case "msb":
+		s.vm, err = vm.NewMsb(filepath.Join(cfg.DataDir, "vm"))
+	case "fake":
+		s.vm = vm.NewFake()
+	default:
+		err = fmt.Errorf("POUCH_VM must be msb or fake, got %q", cfg.VM)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.sshKey, err = loadOrCreateSSHKey(filepath.Join(cfg.DataDir, "server_ssh_key")); err != nil {
+		return nil, fmt.Errorf("preparing the server's SSH key: %w", err)
+	}
+	if s.imageArchive, err = image.Archive(); err != nil {
+		return nil, fmt.Errorf("packing the box image files: %w", err)
+	}
+	s.imageTag = image.Tag(s.imageArchive)
 	s.buildCtx, s.cancelBuild = context.WithCancel(context.Background())
 	// The admin named in the settings exists from the start.
-	if _, err := firstAdmin(db, cfg.Admin); err != nil {
+	if _, err := firstAdmin(s.store, cfg.Admin); err != nil {
 		return nil, err
 	}
 	s.appTransport = s.newAppTransport()
@@ -305,11 +298,14 @@ func (s *Server) startWantedBoxes(ctx context.Context) {
 			log.Printf("box %s is in the database but has no disk; delete it with: pouch rm %s", b.Name, b.Name)
 			continue
 		}
-		if err := s.startBox(ctx, b); err != nil {
-			log.Printf("could not start box %s: %v", b.Name, err)
-			continue
+		// wake looks again whether the box should run: starting the boxes
+		// before it took a while.
+		started, err := s.wake(ctx, b)
+		if err != nil {
+			log.Printf("did not start box %s: %v", b.Name, err)
+		} else if started {
+			log.Printf("started box %s", b.Name)
 		}
-		log.Printf("started box %s", b.Name)
 	}
 }
 
@@ -336,35 +332,14 @@ func (s *Server) tidyEvery(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// lock makes work on one named thing take turns: a box or the image
-// build. Call the returned function when
+// lock makes work on one named thing take turns: a box, the image build,
+// or start-up. It waits until ctx ends. Call the returned function when
 // done. To lock a box, use lockBox, which also reads it again.
 //
 // The lock is a file rather than something in memory because, in local
 // mode, each pouch command is a separate program: an editor opening three
 // SSH connections at once must not start a stopped box three times.
-func (s *Server) lock(name string) (unlock func()) {
-	unlock, err := s.flock(name, syscall.LOCK_EX)
-	if err != nil {
-		log.Printf("could not take the lock %s: %v", name, err)
-		return func() {}
-	}
-	return unlock
-}
-
-var errLocked = errors.New("something else holds this lock")
-
-// tryLock is lock for a wait that can be given up: when the lock is taken
-// it returns errLocked at once, and the caller decides when to try again.
-func (s *Server) tryLock(name string) (unlock func(), err error) {
-	unlock, err = s.flock(name, syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return nil, errLocked
-	}
-	return unlock, err
-}
-
-func (s *Server) flock(name string, how int) (unlock func(), err error) {
+func (s *Server) lock(ctx context.Context, name string) (unlock func(), err error) {
 	dir := filepath.Join(s.cfg.DataDir, "locks")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -373,12 +348,23 @@ func (s *Server) flock(name string, how int) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	// Flock waits until no other program, or other part of this one, holds
-	// the lock (or, with LOCK_NB, fails instead of waiting). Closing the
-	// file gives the lock up.
-	if err := syscall.Flock(int(file.Fd()), how); err != nil {
-		file.Close()
-		return nil, err
+	for {
+		// Flock fails with EWOULDBLOCK while another program, or another
+		// part of this one, holds the lock. It could also wait by itself,
+		// but nothing could interrupt it then.
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { file.Close() }, nil // closing gives the lock up
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			file.Close()
+			return nil, fmt.Errorf("could not take the lock %s: %w", name, err)
+		}
+		select {
+		case <-ctx.Done():
+			file.Close()
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
-	return func() { file.Close() }, nil
 }

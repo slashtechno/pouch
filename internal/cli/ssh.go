@@ -95,7 +95,11 @@ func sshCommands() []*cobra.Command {
 			fmt.Printf("Forwarding http://localhost:%d to port %d in %s. Stop with Ctrl-C.\n", localPort, port, args[0])
 			// -N: no shell, only the forwarding. -L: listen here, connect there.
 			options := []string{"-N", "-L", fmt.Sprintf("%d:localhost:%d", localPort, port)}
-			return runSSH(cmd.Context(), args[0], options)
+			err = runSSH(cmd.Context(), args[0], options)
+			if errors.Is(err, context.Canceled) {
+				return nil // Ctrl-C is how forwarding ends
+			}
+			return err
 		},
 	}
 
@@ -248,7 +252,7 @@ func runSSH(ctx context.Context, box string, options []string, command ...string
 	program.Stdin, program.Stdout, program.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err := program.Run()
 	if ctx.Err() != nil {
-		return nil // stopped with Ctrl-C, which is how forwarding ends
+		return ctx.Err() // stopped with Ctrl-C
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

@@ -166,10 +166,13 @@ func (c *Client) BuildImage(ctx context.Context) error {
 	return result(ctx, ws, io.Discard)
 }
 
-func (c *Client) NewBox(ctx context.Context, name string) (api.Box, error) {
-	var out api.Box
-	err := c.call(ctx, "POST", "/boxes", api.NewBoxRequest{Name: name}, &out)
-	return out, err
+func (c *Client) NewBox(ctx context.Context, name string) error {
+	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(name)+"/new")
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	return result(ctx, ws, io.Discard)
 }
 
 func (c *Client) Box(ctx context.Context, name string) (api.Box, error) {
@@ -266,6 +269,10 @@ func (c *Client) stream(ctx context.Context, path string) (*websocket.Conn, erro
 // archive it sends first is written to archive.
 func result(ctx context.Context, ws *websocket.Conn, archive io.Writer) error {
 	last, err := api.ReceiveArchive(ctx, ws, archive)
+	var writing api.WriteError
+	if errors.As(err, &writing) {
+		return fmt.Errorf("could not write the backup: %w", err)
+	}
 	if err != nil {
 		return lost(ctx, err)
 	}

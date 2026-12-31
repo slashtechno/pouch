@@ -1,8 +1,9 @@
 package api
 
-// How backup, restore, copy and building the box image travel.
+// How making a box, backup, restore, copy and building the box image
+// travel.
 //
-// They take minutes and backups are large, and a proxy in front of a
+// They can take minutes and backups are large, and a proxy in front of a
 // server (Cloudflare, for one) caps the size of an upload and gives up on
 // a request that stays silent. So each of them is a WebSocket, as
 // "pouch ssh" is. An archive crosses it as binary messages. One text
@@ -43,6 +44,13 @@ func SendArchive(ctx context.Context, ws *websocket.Conn, archive io.Reader) err
 	}
 }
 
+// WriteError is what went wrong with writing down an archive that did
+// arrive: a full disk, for example.
+type WriteError struct{ Err error }
+
+func (e WriteError) Error() string { return e.Err.Error() }
+func (e WriteError) Unwrap() error { return e.Err }
+
 // ReceiveArchive writes the binary messages that arrive to archive, and
 // returns the text message that ends them.
 func ReceiveArchive(ctx context.Context, ws *websocket.Conn, archive io.Writer) (last []byte, err error) {
@@ -56,7 +64,7 @@ func ReceiveArchive(ctx context.Context, ws *websocket.Conn, archive io.Writer) 
 			return message, nil
 		}
 		if _, err := archive.Write(message); err != nil {
-			return nil, err
+			return nil, WriteError{err}
 		}
 	}
 }

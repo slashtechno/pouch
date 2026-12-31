@@ -74,6 +74,7 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data pag
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.WriteHeader(status)
+	data.ServerURL = s.cfg.URL
 	if issuer, err := url.Parse(s.cfg.OIDCIssuer); err == nil && s.usesOIDC() {
 		data.Provider = issuer.Host
 	}
@@ -144,7 +145,7 @@ func (s *Server) renderHome(w http.ResponseWriter, r *http.Request, u store.User
 		s.serverError(w, err)
 		return
 	}
-	data.Title, data.User, data.ServerURL = "Your boxes", toAPIUser(u), s.cfg.URL
+	data.Title, data.User = "Your boxes", toAPIUser(u)
 	data.Boxes, data.Computers = boxes, computers
 	s.render(w, http.StatusOK, "home", data)
 }
@@ -156,7 +157,7 @@ func (s *Server) pageChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, problem := s.checkPassword(u.Name, r.FormValue("current")); problem != "" {
-		s.renderHome(w, r, u, pageData{Problem: "Your current password was not right, so nothing changed."})
+		s.renderHome(w, r, u, pageData{Problem: "Your password was not changed. " + problem})
 		return
 	}
 	if problem := passwordProblem(r.FormValue("new")); problem != "" {

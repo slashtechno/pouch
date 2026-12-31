@@ -142,6 +142,10 @@ func (s *Server) dialBox(ctx context.Context, b store.Box, port int) (net.Conn, 
 		// now, in which case a second try opens a new one.
 		return s.dialBoxOnce(ctx, b, port)
 	}
+	// Starting it may have given it the host key it did not have yet.
+	if b, err = s.store.BoxByName(b.Name); err != nil {
+		return nil, err
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		conn, err := s.dialBoxOnce(ctx, b, port)
@@ -161,17 +165,35 @@ func (s *Server) dialBoxOnce(ctx context.Context, b store.Box, port int) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	conn, err := client.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	// A box that has frozen, or been tampered with, may never answer.
+	limited, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, err := client.DialContext(limited, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
-		// "Connection refused" from the app comes back on a healthy SSH
-		// connection. Anything else means the connection itself is broken,
-		// so forget it and let the next attempt open a new one.
-		if _, _, aliveErr := client.SendRequest("keepalive@pouch", true, nil); aliveErr != nil {
+		// The app may be down or stuck while the SSH connection, which every
+		// app in the box shares, is fine. Only if that is broken too, forget
+		// it and let the next attempt open a new one.
+		if ctx.Err() == nil && !answers(client) {
 			s.dropSSHClient(b.ID)
 		}
 		return nil, err
 	}
 	return conn, nil
+}
+
+// answers reports whether the other end of an SSH connection still replies.
+func answers(client *ssh.Client) bool {
+	replied := make(chan error, 1)
+	go func() {
+		_, _, err := client.SendRequest("keepalive@pouch", true, nil)
+		replied <- err
+	}()
+	select {
+	case err := <-replied:
+		return err == nil
+	case <-time.After(5 * time.Second):
+		return false
+	}
 }
 
 // dialSSHPort connects to the box's SSH server. If the box is not

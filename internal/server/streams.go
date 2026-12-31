@@ -1,8 +1,8 @@
 package server
 
 // API operations that are WebSockets instead of JSON: the SSH tunnel, and
-// backing up, restoring and copying a box. (Building the box image is one
-// too; it is in image.go.)
+// making, backing up, restoring and copying a box. (Building the box image
+// is one too; it is in image.go.)
 
 import (
 	"context"
@@ -119,13 +119,8 @@ func (s *Server) sendBackup(ctx context.Context, ws *websocket.Conn, b store.Box
 // the place to check the archive or the person.
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, u store.User) {
 	name := r.PathValue("name")
-	// Refuse what can be refused before receiving what may be gigabytes.
-	// Both are checked again when the box is made.
-	err := s.checkNewBoxName(name)
-	if err == nil {
-		err = s.checkBoxLimit(u)
-	}
-	if err != nil {
+	// Before receiving what may be gigabytes.
+	if err := s.checkNewBox(u, name); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -174,14 +169,36 @@ func (a *atMost) Write(part []byte) (int, error) {
 	return a.to.Write(part)
 }
 
+// handleNewBox makes a new box from the box image.
+func (s *Server) handleNewBox(w http.ResponseWriter, r *http.Request, u store.User) {
+	name := r.PathValue("name")
+	if err := s.checkNewBox(u, name); err != nil {
+		writeError(w, err)
+		return
+	}
+	ws, done := s.openStream(w, r)
+	if ws == nil {
+		return
+	}
+	defer done()
+	_, err := s.newBox(keepAwake(r.Context(), ws), u, name)
+	sendResult(ws, err)
+}
+
+// checkNewBox refuses what can be refused before the slow part. Both are
+// checked again when the box is made.
+func (s *Server) checkNewBox(u store.User, name string) error {
+	if err := s.checkNewBoxName(name); err != nil {
+		return err
+	}
+	return s.checkBoxLimit(u)
+}
+
 // handleCopyBox makes a new box, named by ?to=, from a copy of another.
 func (s *Server) handleCopyBox(w http.ResponseWriter, r *http.Request, u store.User) {
 	source, err := s.boxFor(u, r.PathValue("name"))
 	if err == nil {
-		err = s.checkNewBoxName(r.URL.Query().Get("to"))
-	}
-	if err == nil {
-		err = s.checkBoxLimit(u)
+		err = s.checkNewBox(u, r.URL.Query().Get("to"))
 	}
 	if err != nil {
 		writeError(w, err)

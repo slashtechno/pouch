@@ -98,7 +98,7 @@ func TestBoxesBelongToTheirOwner(t *testing.T) {
 	_, bob := ts.signIn("bob", api.Member)
 	_, admin := ts.signIn("root", api.Admin)
 
-	if _, err := alice.NewBox(ctx, "shop"); err != nil {
+	if err := alice.NewBox(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func TestBoxesBelongToTheirOwner(t *testing.T) {
 	if boxes, _ := bob.Boxes(ctx); len(boxes) != 0 {
 		t.Errorf("bob's list shows %d boxes, want 0", len(boxes))
 	}
-	if _, err := bob.NewBox(ctx, "shop"); err == nil {
+	if err := bob.NewBox(ctx, "shop"); err == nil {
 		t.Error("bob could reuse the name of alice's box")
 	}
 	if _, err := admin.Box(ctx, "shop"); err != nil {
@@ -122,10 +122,10 @@ func TestBoxesBelongToTheirOwner(t *testing.T) {
 	}
 
 	// MaxBoxes is 2 in these tests.
-	if _, err := alice.NewBox(ctx, "second"); err != nil {
+	if err := alice.NewBox(ctx, "second"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.NewBox(ctx, "third"); err == nil {
+	if err := alice.NewBox(ctx, "third"); err == nil {
 		t.Error("alice went over the box limit")
 	}
 }
@@ -277,7 +277,7 @@ func TestAppVisibility(t *testing.T) {
 		return net.Dial("tcp", box.Listener.Addr().String())
 	}
 
-	if _, err := aliceClient.NewBox(ctx, "shop"); err != nil {
+	if err := aliceClient.NewBox(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	const host = "shop.pouch.test"
@@ -305,7 +305,7 @@ func TestAppVisibility(t *testing.T) {
 	}
 
 	resp := ts.get(host, "/", map[string]string{
-		"Cookie":       ts.appCookieFor(alice, host) + "; theme=dark",
+		"Cookie":       ts.appCookieFor(alice, host) + `; theme=dark; prefs={"a":"b"}`,
 		"X-Pouch-User": "root",
 		// A pouch command pointed at the app's address by mistake.
 		"Authorization": "Bearer pouch_token_secret",
@@ -319,8 +319,8 @@ func TestAppVisibility(t *testing.T) {
 	if gotToken != "" {
 		t.Errorf("the box received a pouch token: %q", gotToken)
 	}
-	if !strings.Contains(gotCookie, "theme=dark") {
-		t.Errorf("the box lost the app's own cookie: %q", gotCookie)
+	if gotCookie != `theme=dark; prefs={"a":"b"}` {
+		t.Errorf("the box got the cookies %q, want exactly the app's own", gotCookie)
 	}
 	if gotUser != "alice" {
 		t.Errorf("the box was told the visitor is %q, want alice", gotUser)
@@ -345,7 +345,7 @@ func TestStoppedBoxes(t *testing.T) {
 	ts := newTestServer(t)
 	ctx := context.Background()
 	_, alice := ts.signIn("alice", api.Member)
-	if _, err := alice.NewBox(ctx, "shop"); err != nil {
+	if err := alice.NewBox(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	const host = "shop.pouch.test"
@@ -386,7 +386,7 @@ func TestBackupRestoreAndCopy(t *testing.T) {
 	ts := newTestServer(t)
 	ctx := context.Background()
 	_, alice := ts.signIn("alice", api.Member)
-	if _, err := alice.NewBox(ctx, "shop"); err != nil {
+	if err := alice.NewBox(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -471,7 +471,7 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 	if err := owner.BuildImage(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.NewBox(ctx, "shop"); err != nil {
+	if err := owner.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("the command could not make a box on its own computer: %v", err)
 	}
 	for _, wrong := range []string{"", "guess"} {
@@ -506,13 +506,31 @@ func TestFailedImageBuildIsTriedAgain(t *testing.T) {
 	if err := c.BuildImage(ctx); err == nil || !strings.Contains(err.Error(), "network") {
 		t.Fatalf("a failed build said %v, want the reason", err)
 	}
-	if _, err := c.NewBox(ctx, "shop"); err == nil {
+	if err := c.NewBox(ctx, "shop"); err == nil {
 		t.Fatal("a box was made without an image")
 	}
 	if err := c.BuildImage(ctx); err != nil {
 		t.Fatalf("asking again: %v", err)
 	}
-	if _, err := c.NewBox(ctx, "shop"); err != nil {
+	if err := c.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("new box once the image is built: %v", err)
+	}
+}
+
+// Restoring an old copy of the database leaves machines it knows nothing
+// about, and they may hold somebody's work.
+func TestUnknownMachineIsLeftAlone(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	_, alice := ts.signIn("alice", api.Member)
+	if err := ts.vm.Create(ctx, vm.Spec{Name: "lost"}, ts.imageTag); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.NewBox(ctx, "lost"); err == nil {
+		t.Error("a box was made over a machine pouch has no record of")
+	}
+	machines, err := ts.vm.Running(ctx)
+	if _, exists := machines["lost"]; err != nil || !exists {
+		t.Errorf("the machine is gone (%v)", err)
 	}
 }

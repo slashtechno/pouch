@@ -80,10 +80,6 @@ type InviteLink struct {
 
 // ---- requests ----
 
-type NewBoxRequest struct {
-	Name string `json:"name"`
-}
-
 type ExposeRequest struct {
 	Box        string `json:"box"`
 	Port       int    `json:"port"`

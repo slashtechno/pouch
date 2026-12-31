@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -49,26 +48,20 @@ var errStopping = refuse(http.StatusServiceUnavailable, "the server stopped befo
 // build that has started goes on until the server itself stops.
 func (s *Server) buildImage(waiting context.Context) error {
 	// Two people asking at once, or two commands on a computer without a
-	// server, take turns. The second then finds the image there.
-	unlock, err := s.tryLock(builderLock)
-	for errors.Is(err, errLocked) {
-		select {
-		case <-waiting.Done():
-			return waiting.Err()
-		case <-s.buildCtx.Done():
-			return errStopping
-		case <-time.After(300 * time.Millisecond):
-		}
-		unlock, err = s.tryLock(builderLock)
-	}
+	// server, take turns. The second then finds the image there. A server
+	// that stops ends the wait too.
+	waiting, stopWaiting := context.WithCancel(waiting)
+	defer stopWaiting()
+	defer context.AfterFunc(s.buildCtx, stopWaiting)()
+	unlock, err := s.lock(waiting, builderLock)
 	if err != nil {
+		if s.buildCtx.Err() != nil {
+			return errStopping
+		}
 		return err
 	}
 	defer unlock()
 	ctx := s.buildCtx
-	if ctx.Err() != nil {
-		return errStopping
-	}
 	ready, err := s.vm.HasImage(ctx, s.imageTag)
 	if err != nil || ready {
 		return err

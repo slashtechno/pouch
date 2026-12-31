@@ -44,8 +44,7 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			err = working(cmd.Context(), "Creating "+name+"…", func(ctx context.Context) error {
-				_, err := c.NewBox(ctx, name)
-				return err
+				return c.NewBox(ctx, name)
 			})
 			if err != nil {
 				return err
@@ -166,7 +165,7 @@ func boxCommands() []*cobra.Command {
 	cp := &cobra.Command{
 		Use:     "cp <box> <new name>",
 		Short:   "Copy a box, files and all, to a new box",
-		Long:    "The original stops for a moment while the copy is taken.",
+		Long:    "The original is stopped while the copy is made, and then started again.",
 		Args:    argCount(2, 2),
 		GroupID: "boxes",
 		PreRunE: findBox,
@@ -196,7 +195,7 @@ func boxCommands() []*cobra.Command {
 	backup := &cobra.Command{
 		Use:   "backup <box>",
 		Short: "Save a box's whole disk as one file",
-		Long: "The box stops for a moment while the backup is taken.\n\n" +
+		Long: "The box is stopped while the backup is made, and then started again.\n\n" +
 			"The file holds everything in the box, including any passwords, tokens and\nkeys saved there. Keep it as safe as you would keep those.",
 		Args:    argCount(1, 1),
 		GroupID: "boxes",

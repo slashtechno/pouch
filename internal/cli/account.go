@@ -253,7 +253,7 @@ func printStatus(ctx context.Context) {
 	s, onServer, placeErr := place()
 	if err != nil || placeErr != nil {
 		// Still print the paths below: they say where the trouble is.
-		fmt.Printf("Where boxes live could not be worked out:\n\n  %s\n", sentence(errors.Join(err, placeErr)))
+		fmt.Printf("Where boxes live could not be worked out:\n\n  %s\n", sentence(placeErr))
 	} else if !onServer {
 		fmt.Println("Boxes live on this computer. No server is involved.")
 	} else {

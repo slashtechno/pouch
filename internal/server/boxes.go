@@ -53,12 +53,24 @@ func (s *Server) checkNewBoxName(name string) error {
 func (s *Server) addBox(ctx context.Context, owner store.User, name string, createVM func(vm.Spec) error) (store.Box, error) {
 	// A lock is a file named after the box, so the name has to be a
 	// proper one before it gets near lock.
-	if err := checkName("box names", name); err != nil {
+	if err := s.checkNewBoxName(name); err != nil {
 		return store.Box{}, err
 	}
-	unlock := s.lock(name)
+	unlock, err := s.lock(ctx, name)
+	if err != nil {
+		return store.Box{}, err
+	}
 	defer unlock()
 
+	// A machine pouch has no record of, perhaps because its database was
+	// replaced by an older copy, may hold somebody's work. Leave it alone.
+	machines, err := s.vm.Running(ctx)
+	if err != nil {
+		return store.Box{}, err
+	}
+	if _, exists := machines[name]; exists {
+		return store.Box{}, refuse(http.StatusConflict, "there is already a machine named %s here that pouch has no record of, and it was left alone; choose another name", name)
+	}
 	b, err := s.recordNewBox(owner, name)
 	if err != nil {
 		return store.Box{}, err
@@ -70,9 +82,9 @@ func (s *Server) addBox(ctx context.Context, owner store.User, name string, crea
 	if err != nil {
 		// Leave nothing half-made behind. The caller may have gone away,
 		// so the cleanup must not depend on their request.
-		cleanup := context.WithoutCancel(ctx)
-		s.vm.Remove(cleanup, name)
-		s.store.DeleteBox(b.ID)
+		if cleanupErr := s.deleteMachineAndRecord(context.WithoutCancel(ctx), b); cleanupErr != nil {
+			log.Printf("could not tidy up the half-made box %s; delete it with: pouch rm %s: %v", name, name, cleanupErr)
+		}
 		return store.Box{}, fmt.Errorf("could not set up %s: %w", name, err)
 	}
 	return s.store.BoxByName(name)
@@ -192,8 +204,11 @@ func (s *Server) checkBoxLimit(owner store.User) error {
 // lockBox takes a box's lock and reads the box again, because it may
 // have changed while this request waited its turn: stopped, or deleted,
 // or deleted and its name taken by a new box.
-func (s *Server) lockBox(b store.Box) (current store.Box, unlock func(), err error) {
-	unlock = s.lock(b.Name)
+func (s *Server) lockBox(ctx context.Context, b store.Box) (current store.Box, unlock func(), err error) {
+	unlock, err = s.lock(ctx, b.Name)
+	if err != nil {
+		return store.Box{}, nil, err
+	}
 	current, err = s.store.BoxByName(b.Name)
 	if err != nil || current.ID != b.ID {
 		unlock()
@@ -209,24 +224,24 @@ func (s *Server) copyBox(ctx context.Context, owner store.User, source store.Box
 		// It would wait for ever, on the lock taken just below.
 		return store.Box{}, refuse(http.StatusConflict, "a copy needs a name of its own")
 	}
-	source, unlockSource, err := s.lockBox(source)
+	source, unlockSource, err := s.lockBox(ctx, source)
 	if err != nil {
 		return store.Box{}, err
 	}
 	defer unlockSource()
-	resume, err := s.pause(ctx, source)
-	if err != nil {
-		return store.Box{}, err
-	}
-	defer resume()
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
+		resume, err := s.pause(ctx, source)
+		if err != nil {
+			return err
+		}
+		defer resume()
 		return s.vm.Copy(ctx, source.Name, spec)
 	})
 }
 
 // backupBox writes a box's disk to an archive file.
 func (s *Server) backupBox(ctx context.Context, b store.Box, path string) error {
-	b, unlock, err := s.lockBox(b)
+	b, unlock, err := s.lockBox(ctx, b)
 	if err != nil {
 		return err
 	}
@@ -255,7 +270,9 @@ func (s *Server) pause(ctx context.Context, b store.Box) (resume func(), err err
 	if !running[b.Name] {
 		return func() {}, nil
 	}
-	if err := s.stopBox(ctx, b); err != nil {
+	// Once begun, this is seen through even if the request ends, because a
+	// box stopped half-way would not be started again.
+	if err := s.stopBox(context.WithoutCancel(ctx), b); err != nil {
 		return nil, err
 	}
 	return func() {
@@ -274,6 +291,9 @@ func (s *Server) startBox(ctx context.Context, b store.Box) error {
 	if err := s.vm.Start(ctx, s.spec(b)); err != nil {
 		return err
 	}
+	if b.HostKey == "" {
+		return s.setUp(ctx, b)
+	}
 	if err := s.waitReady(ctx, b.Name); err != nil {
 		return err
 	}
@@ -286,17 +306,24 @@ func (s *Server) stopBox(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) deleteBox(ctx context.Context, b store.Box) error {
-	b, unlock, err := s.lockBox(b)
+	b, unlock, err := s.lockBox(ctx, b)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	s.dropSSHClient(b.ID)
-	running, err := s.vm.Running(ctx)
+	return s.deleteMachineAndRecord(ctx, b)
+}
+
+// deleteMachineAndRecord deletes a box's machine, if there is one, and
+// then the box from the database. The record goes last, so that a box
+// whose machine could not be deleted is still there to try again.
+func (s *Server) deleteMachineAndRecord(ctx context.Context, b store.Box) error {
+	machines, err := s.vm.Running(ctx)
 	if err != nil {
 		return err
 	}
-	if _, exists := running[b.Name]; exists {
+	if _, exists := machines[b.Name]; exists {
 		if err := s.vm.Remove(ctx, b.Name); err != nil {
 			return err
 		}
@@ -311,7 +338,7 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 	want := action != api.Stop
 	restart := action == api.Restart
 
-	b, unlock, err := s.lockBox(b)
+	b, unlock, err := s.lockBox(ctx, b)
 	if err != nil {
 		return err
 	}
@@ -340,6 +367,9 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 	if want && !isRunning {
 		return s.startBox(ctx, b)
 	}
+	if want && b.HostKey == "" {
+		return s.setUp(ctx, b) // pouch was cut off while setting it up
+	}
 	return nil
 }
 
@@ -355,7 +385,7 @@ func stoppedOnPurpose(b store.Box) error {
 // only someone connecting to it over SSH starts it again (see
 // dialSSHPort).
 func (s *Server) wake(ctx context.Context, b store.Box) (started bool, err error) {
-	b, unlock, err := s.lockBox(b)
+	b, unlock, err := s.lockBox(ctx, b)
 	if err != nil {
 		return false, err
 	}
@@ -368,6 +398,9 @@ func (s *Server) wake(ctx context.Context, b store.Box) (started bool, err error
 		return false, err
 	}
 	if running[b.Name] {
+		if b.HostKey == "" {
+			return true, s.setUp(ctx, b) // as in setRunning
+		}
 		return false, nil
 	}
 	s.dropSSHClient(b.ID)

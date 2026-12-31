@@ -1,7 +1,7 @@
 package server
 
 // API operations on boxes. What each one actually does to a box is in
-// boxes.go. Backups, restores and the SSH tunnel are in streams.go.
+// boxes.go. The slow ones, and the SSH tunnel, are in streams.go.
 
 import (
 	"context"
@@ -18,20 +18,6 @@ func (s *Server) handleListBoxes(w http.ResponseWriter, r *http.Request, u store
 		return
 	}
 	writeJSON(w, http.StatusOK, boxes)
-}
-
-func (s *Server) handleNewBox(w http.ResponseWriter, r *http.Request, u store.User) {
-	var in api.NewBoxRequest
-	if err := readJSON(w, r, &in); err != nil {
-		writeError(w, err)
-		return
-	}
-	b, err := s.newBox(r.Context(), u, in.Name)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	s.writeBox(w, r, b, http.StatusCreated)
 }
 
 func (s *Server) handleGetBox(w http.ResponseWriter, r *http.Request, u store.User) {
