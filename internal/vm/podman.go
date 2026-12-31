@@ -221,7 +221,9 @@ func (p *podmanVM) Export(ctx context.Context, name, path string) error {
 		return err
 	}
 	defer file.Close()
-	tar := p.command(ctx, "tar", append(tarOptions, "--create", "--directory", boxRoot(name), ".")...)
+	// Without --sparse, a file that is mostly empty space, which may claim to be
+	// far bigger than the box's disk, would be written out in full.
+	tar := p.command(ctx, "tar", append(tarOptions, "--create", "--sparse", "--directory", boxRoot(name), ".")...)
 	tar.Stdout = file
 	_, err = runCommand(tar, nil, nil)
 	return err
