@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -107,13 +108,30 @@ func New(cfg Config) (*Server, error) {
 	if s.store, err = store.Open(filepath.Join(cfg.DataDir, "pouch.db")); err != nil {
 		return nil, fmt.Errorf("opening the database: %w", err)
 	}
-	switch cfg.VM {
+	// Boxes of the other kind would look as if their disks were gone, and
+	// deleting them would leave those disks behind.
+	other, err := s.store.OtherMadeWith(cfg.VM)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.VM == "" {
+		s.cfg.VM = cmp.Or(other, "podman")
+	} else if other != "" {
+		return nil, fmt.Errorf("some boxes here were made with POUCH_VM=%s and cannot run with POUCH_VM=%s; change it back (with pouch config, or on a server as \"Virtual machines\" in docs/running-a-server.md says), delete them with pouch rm, and then switch", other, cfg.VM)
+	}
+	switch s.cfg.VM {
 	case "msb":
 		s.vm, err = vm.NewMsb(filepath.Join(cfg.DataDir, "vm"))
+	case "podman":
+		if cfg.Local {
+			s.vm, err = vm.NewPodmanInDocker(context.Background())
+		} else {
+			s.vm, err = vm.NewPodman()
+		}
 	case "fake":
 		s.vm = vm.NewFake()
 	default:
-		err = fmt.Errorf("POUCH_VM must be msb or fake, got %q", cfg.VM)
+		err = fmt.Errorf("POUCH_VM must be msb, podman or fake, got %q", cfg.VM)
 	}
 	if err != nil {
 		return nil, err

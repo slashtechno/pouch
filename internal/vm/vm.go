@@ -1,11 +1,19 @@
-// Package vm is everything pouch asks of a virtual machine tool. The
-// server only knows the VM interface, so the tool behind it can be swapped
-// without touching anything else.
+// Package vm is everything pouch asks of what runs the boxes: Podman for
+// containers (podman.go), or microsandbox for virtual machines (msb.go). The
+// server only knows the VM interface.
 package vm
 
 import (
 	"context"
 	"io"
+	"net"
+	"time"
+)
+
+const (
+	builderName = "pouch-builder" // temporary box used to build the image
+	baseImage   = "debian:13"
+	dialTimeout = 5 * time.Second
 )
 
 // Spec is what a new box should look like.
@@ -38,11 +46,8 @@ type VM interface {
 	// may differ from what it had before. The size of its disk stays as it
 	// is.
 	Start(ctx context.Context, spec Spec) error
-	// SSHPort is the port on this machine, reachable only from this
-	// machine, that leads to the box's SSH server. A free one is picked
-	// when the box is made, and another when the box starts if some other
-	// program has taken it meanwhile, so ask each time.
-	SSHPort(ctx context.Context, name string) (int, error)
+	// DialSSH connects to the SSH server of a running box.
+	DialSSH(ctx context.Context, name string) (net.Conn, error)
 	Stop(ctx context.Context, name string) error
 	Remove(ctx context.Context, name string) error
 	// Running lists every box that has a disk, by name, with whether it

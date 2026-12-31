@@ -1,45 +1,31 @@
 # Using pouch
 
-Everything here works the same whether your boxes are on your own computer
-or on a [server](running-a-server.md). `pouch status` says which, and
-where pouch keeps its files.
+This is the same whether your boxes are on your own computer or on a
+[server](running-a-server.md). `pouch status` says which.
 
 ## Boxes
 
-A box is a small virtual machine running Debian. You are `dev`, and `sudo`
-asks for no password. Nothing in the box can reach the files on your own
-computer. Its name is 2 to 32 lowercase letters, digits and dashes,
-starting with a letter.
+A box is a small machine running Debian. You are `dev` in it, and `sudo` asks for no
+password. It cannot read the files on your own computer.
 
-A box is `running` or `stopped` (or `missing`, if its disk was deleted
-behind pouch's back; `pouch rm` clears it away). Boxes keep running when
-you close the terminal. `pouch stop shop` stops one, and so does restarting your
-computer. Connecting to a stopped box starts it again.
+Boxes keep running when you close the terminal. `pouch stop shop` stops one, and
+so does restarting your computer. Connecting to a stopped box starts it again.
+`pouch ls` calls a box `missing` if its disk was deleted behind pouch's back;
+`pouch rm` clears it away. It also says so after you switch from one Docker to
+another, such as from OrbStack to Docker Desktop. Then switch back instead.
 
-## Getting in
+A few letters of a box's name are enough: `pouch ssh sh`. Scripts, other people's
+boxes and `pouch rm` need the whole name.
 
-```sh
-pouch ssh shop
-pouch ssh shop docker ps
-```
+The prompt shows the box's name and the git branch, and `z` jumps to a folder you
+have been in before. For plain bash, delete their two lines at the end of the
+box's `~/.bashrc`.
 
-A few letters of a box's name are enough: `pouch ssh sh`. pouch says which
-box it took. Scripts, other people's boxes and `pouch rm` need the whole name.
+## Editors, scp and rsync
 
-The prompt shows the box's name and the git branch, and `z` jumps to a
-folder you have been in before. For plain bash, delete their two lines at
-the end of the box's `~/.bashrc`.
-
-Other programs that use SSH, such as `scp`, `rsync` and editors, need one
-line in your `~/.ssh/config`. `pouch ssh-config` prints it. After that, the
-box is the SSH host `shop.pouch`:
-
-```sh
-scp notes.txt shop.pouch:
-```
-
-In VS Code, install the Remote - SSH extension and connect to the host
-`shop.pouch`. Other editors that open folders over SSH work the same way.
+Add the line that `pouch ssh-config` prints to your `~/.ssh/config`. The box is
+then the SSH host `shop.pouch`, for `scp notes.txt shop.pouch:`, for VS Code with
+the Remote - SSH extension, and for any other program that uses SSH.
 
 ## Coding agents
 
@@ -48,78 +34,71 @@ pouch ssh shop
 dev@shop:~$ claude
 ```
 
-The first run installs the agent. It then prints a link for signing in:
-open it in the browser on your own computer and paste back the code it
-gives you. That sign-in is saved in the box, like any other file there.
-pouch never sees it.
+The first run installs the agent and prints a link for signing in. Open it in the
+browser on your own computer and paste back the code. The sign-in is saved in the
+box; pouch never sees it. To skip this for every new project, set up one box the
+way you like it and copy it: `pouch cp base shop`.
 
-Each agent is shown a short note when it starts, `/etc/pouch/AGENTS.md`,
-that explains the box to it.
+A new box gets your git name and email, and the skills, commands, instructions
+and settings that Claude Code, Codex and Pi keep in your home folder. It never
+gets sign-ins or history. After you change something, `pouch copy-settings shop`
+sends it all again and replaces what the box had, except its git name and email.
+`pouch config` chooses what is copied, and `pouch new shop --no-settings` leaves
+it all out.
 
-A new box also gets your git name and email, and what Claude Code, Codex
-and Pi keep in your home folder to work your way: skills, commands,
-instructions, and Claude Code's and Pi's settings files. Sign-ins and
-history are never copied. `pouch copy-settings shop` sends it all again
-after you change something, replacing what the box had (but not a git name
-or email it already has). `pouch config` chooses what is copied, and
-`pouch new shop --no-settings` leaves it all out of one box.
-
-To skip signing in for every new project, set up one box the way you like
-it and copy it: `pouch cp base shop`.
+Agents are told about the box by `/etc/pouch/AGENTS.md`.
 
 ## Seeing an app that runs in a box
 
 ```sh
-pouch forward shop 3000
+pouch forward shop 3000         # the box's port 3000, at localhost:3000
+pouch forward shop 3000 8080    # or at localhost:8080
 ```
 
-While this runs, `http://localhost:3000` on your computer is port 3000 in
-the box. If 3000 is taken on your computer, `pouch forward shop 3000 8080`
-uses `localhost:8080` instead.
+It works for as long as the command runs.
 
-## Tools and things that keep running
+## Tools, and things that keep running
 
-Tools are installed with [mise](https://mise.jdx.dev):
+[mise](https://mise.jdx.dev) installs tools: `mise use -g go python@3.13`, and
+`mise unuse -g go` to remove one.
 
-```sh
-mise use -g go python@3.13    # install
-mise unuse -g go              # remove
-```
-
-`box` keeps a command running, and starts it again whenever the box does:
+`box` keeps a command running, and starts it again whenever the box starts:
 
 ```sh
-box keep web npm run dev
-box ls                        # what is being kept running
-box logs web --tail           # its output, as it comes
+box keep web npm run dev      # runs in the folder you are in
+box ls
+box logs web --tail
 box restart web
 box rm web                    # stop keeping it running
 ```
 
-A kept command runs from the folder you were in when you kept it. `box` is
-a short layer over [Pitchfork](https://pitchfork.jdx.dev), which you can
-also use directly from a project's own `pitchfork.toml`.
+It is a short layer over [Pitchfork](https://pitchfork.jdx.dev), which you can
+also use directly.
 
 ## Git, as yourself
 
-A box holds no keys of yours. With `-A`, when git in the box needs a key,
-the request travels back to your computer, which does the signing and
-returns the result. That covers your SSH keys (ssh's own agent forwarding)
-and your GPG keys. The keys never leave your computer, and it works for as
-long as you stay connected:
+A box holds no keys of yours. Either run `gh auth login` in it, or connect with
+`-A` to use the SSH and GPG keys on your computer:
 
 ```sh
 pouch ssh -A shop
 dev@shop:~$ git clone git@github.com:you/project.git
 ```
 
-Anything running in the box can use your keys during that time, so use
-`-A` with boxes whose contents you trust.
+The keys never leave your computer, but until you disconnect anything in the box
+can use them. Use `-A` with boxes whose contents you trust.
 
-To sign commits, the box has to know which key is yours. With GPG,
-give gpg in the box the public half of your key and tell git to sign with
-it. On your own computer, with the key ID that `git config user.signingkey`
-shows there:
+To sign commits, the box has to know which key is yours. With an SSH key, inside
+the box while connected with `-A`:
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey "key::$(ssh-add -L | head -n 1)"
+git config --global commit.gpgsign true
+```
+
+With GPG, on your own computer, using the key ID that
+`git config user.signingkey` shows there:
 
 ```sh
 gpg --export 3AA5C34371567BD2 | pouch ssh shop gpg --import
@@ -127,20 +106,8 @@ pouch ssh shop git config --global user.signingkey 3AA5C34371567BD2
 pouch ssh shop git config --global commit.gpgsign true
 ```
 
-With an SSH key, inside the box while connected with `-A`:
-
-```sh
-dev@shop:~$ git config --global gpg.format ssh
-dev@shop:~$ git config --global user.signingkey "key::$(ssh-add -L | head -n 1)"
-dev@shop:~$ git config --global commit.gpgsign true
-```
-
-Every commit in the box is then signed as you. The last line makes a
-commit fail when you are not connected with `-A`, so that none goes
-unsigned by accident.
-
-If you would rather not forward keys, `gh auth login` in the box makes git
-work over HTTPS instead.
+Commits then fail when you are not connected with `-A`, so none goes unsigned by
+accident.
 
 ## Copies and backups
 
@@ -150,37 +117,58 @@ pouch backup shop                              # writes shop-2026-01-31.pouchbox
 pouch restore shop-2026-01-31.pouchbox shop3
 ```
 
-The box is stopped while a copy or backup is made and then started again, so
-finish what is running in it first. A backup holds everything in the box,
-including any sign-ins saved there, so keep it as safe as you would keep
-those.
+The box is stopped meanwhile and then started again, so finish what is running in
+it first. A backup has everything in the box in it, sign-ins included, so keep it
+safe.
 
-A backup also moves a box to a server you are signed in to:
-`pouch restore --on pouch.example.dev shop-2026-01-31.pouchbox shop`. Both
-need the same kind of processor: a box from an Apple Silicon Mac will not
-run on an Intel or AMD server.
+`pouch restore --on pouch.example.dev shop-2026-01-31.pouchbox shop` moves a box to
+a server. It needs the same kind of processor (a box from an Apple Silicon Mac will
+not run on Intel or AMD) and the same
+[kind of box](#containers-or-virtual-machines).
+
+## Containers or virtual machines
+
+Boxes are containers unless you choose otherwise. You use both kinds the same way,
+Docker in them included.
+
+| | Containers | Virtual machines |
+|---|---|---|
+| Work on | anything with Docker and Linux 5.19 or newer | an Apple Silicon Mac, or Linux with `/dev/kvm` |
+| Memory an idle box takes | under 100 MB | about 600 MB, and more after a busy time, until it stops |
+| To get out of a box, code needs a hole in | the Linux it runs on | the virtual machine, which is found less often |
+| Boxes can reach your network and each other | yes | no |
+
+Containers are the lighter choice and virtual machines the safer one. On a Mac,
+all containers share the memory of the one virtual machine that Docker itself runs
+in, and that is also the most they can use together.
+
+For virtual machines on your own computer, install
+[microsandbox](https://microsandbox.dev) with
+`curl -fsSL https://install.microsandbox.dev | sh`, and choose them in
+`pouch config`. A server has [its own setting](running-a-server.md#virtual-machines).
+A computer has one kind at a time, so delete your boxes before you change it.
+Neither a box nor a backup can change from one kind to the other.
 
 ## Changing, upgrading and removing pouch
 
+`pouch config` sets how much CPU, memory and disk a box on your computer may use.
+CPU and memory change the next time a box starts, disk only for new boxes.
+
 To upgrade pouch, run the `go install` line from the
-[README](../README.md#start) again. Boxes you already have are left as they
-are.
+[README](../README.md#start) again. Your boxes stay, though an upgrade may stop them. Inside a box,
+`sudo apt update && sudo apt upgrade` and `mise upgrade` update its tools.
 
-What goes into a box is `image/setup.sh` and the files beside it. To change
-them, `git clone https://github.com/slashtechno/pouch`, edit them there, and
-run `go install ./cmd/pouch` in that folder. The next `pouch new` builds boxes
-the new way. From then on, upgrade with `git pull` and the same command.
+To change what goes into new boxes, `git clone
+https://github.com/slashtechno/pouch`, edit `image/setup.sh` and the files beside
+it, and run `go install ./cmd/pouch`. From then on, upgrade with `git pull` and
+the same command.
 
-The tools in a new box are as old as your first box, or as your last pouch
-upgrade that changed them. Inside a box, `sudo apt update && sudo apt upgrade`
-and `mise upgrade` bring them up to date.
+To remove pouch, delete your boxes with `pouch rm`. Then delete what it keeps in
+Docker, the folders `~/.config/pouch`, `~/.local/share/pouch` and
+`~/.local/state/pouch`, the line in `~/.ssh/config`, and the `pouch` program itself:
 
-Boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
-20 GB of disk. `pouch config` changes that. CPUs and memory apply to a box
-each time it starts, disk only to new boxes. If your shell sets
-`POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` or `POUCH_BOX_DISK_GB`, those win.
-
-To remove pouch from your computer, delete your boxes with `pouch rm`, then
-the folders `~/.config/pouch`, `~/.local/share/pouch` and
-`~/.local/state/pouch`, the line you may have added to `~/.ssh/config`, and the
-`pouch` program itself.
+```sh
+docker rm -f pouch-boxes
+docker volume rm pouch-boxes pouch-boxes-podman
+docker image rm $(docker images --quiet pouch-boxes)
+```

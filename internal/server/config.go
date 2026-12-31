@@ -27,7 +27,7 @@ type Config struct {
 	// POUCH_APP_DOMAIN: the box "shop" is served at shop.<this>. Unset, it
 	// is the hostname in URL.
 	AppDomain string
-	VM        string // POUCH_VM: "msb" or "fake"
+	VM        string // POUCH_VM: "msb", "podman" or "fake"
 
 	Admin string // POUCH_ADMIN: the admin's username
 
@@ -66,8 +66,9 @@ const SettingsHelp = "Settings are environment variables. An empty one counts as
 	"                            sign people in through an OpenID Connect provider\n" +
 	"                            instead of passwords. POUCH_ADMIN is then your\n" +
 	"                            username there\n" +
-	"  POUCH_VM                  msb, or fake to try the server without virtual\n" +
-	"                            machines (default msb)"
+	"  POUCH_VM                  podman for containers (compose.yaml sets this), msb\n" +
+	"                            for virtual machines (the default otherwise), or\n" +
+	"                            fake to try the server without real boxes"
 
 // ConfigFromEnv fills in a Config, using defaults that suit running pouch
 // on your own computer. A setting that is empty counts as not set.

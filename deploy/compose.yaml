@@ -20,17 +20,31 @@ services:
     # Every setting goes in the file .env beside this one, a line each.
     # "pouch server run --help" lists them.
     env_file: .env
-    # These two are fixed, whatever .env says: Caddy and the volume below
-    # expect exactly them.
+    # These are fixed, whatever .env says: Caddy and the rest of this file expect
+    # exactly them.
     environment:
       POUCH_DATA: /data
       POUCH_ADDR: 0.0.0.0:8080
-    # Cleans up after finished helper programs of the virtual machines.
+      POUCH_VM: podman
+    # Cleans up after finished helper programs of the boxes.
     init: true
-    devices:
-      - /dev/kvm # boxes are virtual machines
+    # pouch runs the boxes inside this container, with Podman, and that takes
+    # rights on the machine. The boxes do not get them.
+    privileged: true
+    # Lets Podman limit how much memory and CPU a box uses.
+    cgroup: host
     volumes:
       - pouch-data:/data
+      - boxes:/boxes
+      # Each box's disk is a file. Linux makes a device for it here when the box
+      # starts, which this container would otherwise not see.
+      - /dev:/dev
+      # Podman's own files. They cannot be inside this container, because
+      # Podman cannot stack its layers on top of Docker's.
+      - podman:/var/lib/containers
+    # Podman notes here which boxes are running. It has to be empty after a
+    # restart, when none are.
+    tmpfs: /run
     # Time for boxes to shut down cleanly before the container is killed.
     stop_grace_period: 5m
 
@@ -47,4 +61,6 @@ services:
 
 volumes:
   pouch-data:
+  boxes:
+  podman:
   caddy-data:

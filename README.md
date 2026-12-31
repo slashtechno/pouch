@@ -8,24 +8,22 @@ away from your own computer.
 
 ## Start
 
-You need an Apple Silicon Mac, or Linux with `/dev/kvm`, and
-[Go](https://go.dev/dl/) to build pouch:
+You need [Go](https://go.dev/dl/) to build pouch, and Docker to run boxes: on a
+Mac, [OrbStack](https://orbstack.dev) or Docker Desktop.
 
 ```sh
-curl -fsSL https://install.microsandbox.dev | sh   # the tool that runs boxes
 go install github.com/slashtechno/pouch/cmd/pouch@latest
 pouch new shop
 ```
 
-If your terminal says `pouch: command not found`, run
-`echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc` (`~/.bashrc` on most
-Linux) and open a new terminal. The first box takes a few minutes, because
-pouch downloads and installs what goes into every box. After that a new box
-takes about a second.
+The first box takes a few minutes, because pouch downloads what goes into every
+box. After that a new one takes seconds. If your terminal cannot find `pouch`, run
+`echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc` (`~/.bashrc` on most Linux)
+and open a new one.
 
-If your boxes are on a [pouch server](docs/running-a-server.md) instead,
-skip the `curl` line and run `pouch login <its address>`. `pouch use`
-switches between a server and your own computer.
+Boxes can also be [virtual machines](docs/using-pouch.md#containers-or-virtual-machines),
+which need no Docker. Neither do boxes on a [server](docs/running-a-server.md): run
+`pouch login <its address>`.
 
 ## Commands
 
@@ -48,8 +46,8 @@ Inside a box you are the user `dev`, with `sudo`. Docker, git, gh, node,
 bun, uv and python3 are there. Coding agents such as `claude` and `codex`
 install themselves the first time you run them.
 
-[Using pouch](docs/using-pouch.md) covers editors, git and agents.
-[Running a server](docs/running-a-server.md) is for boxes that stay up, web
-addresses for their apps, and other people. [Security](docs/security.md)
-says what is protected from what. To work on pouch itself, start with
-[AGENTS.md](AGENTS.md).
+- [Using pouch](docs/using-pouch.md): editors, git, agents and backups
+- [Running a server](docs/running-a-server.md): boxes that stay up, web addresses
+  for their apps, and other people
+- [Security](docs/security.md): what is protected from what
+- [AGENTS.md](AGENTS.md): working on pouch itself

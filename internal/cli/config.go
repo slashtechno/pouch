@@ -5,6 +5,7 @@ package cli
 // are ("pouch use", --on) is in place.go.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,8 +40,8 @@ type config struct {
 	SkipSettings           []string `json:"skip_settings,omitempty"`
 	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
 
-	// How big boxes on this computer are: values for the names in
-	// boxSettings.
+	// How big boxes on this computer are, and what kind: values for the names
+	// in boxSettings, and for POUCH_VM.
 	BoxSettings map[string]string `json:"box_settings,omitempty"`
 }
 
@@ -165,7 +166,8 @@ func configCommand() *cobra.Command {
 		Short: "Choose what is copied into boxes, and how big boxes are",
 		Long: "Asks which settings pouch copy-settings copies (your git name and email,\n" +
 			"and those of each coding agent), and whether pouch new copies them into\n" +
-			"every new box. Then it asks how big boxes on this computer may get.",
+			"every new box. Then it asks what boxes on this computer should be, and\n" +
+			"how big they may get.",
 		Args:    argCount(0, 0),
 		GroupID: "boxes",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -186,8 +188,14 @@ func configCommand() *cobra.Command {
 			var chosen []string
 			intoNew := !cfg.SkipSettingsInNewBoxes
 
+			kind := cmp.Or(cfg.BoxSettings["POUCH_VM"], "podman")
+			aboutBoxes := []huh.Field{huh.NewSelect[string]().Title("What should boxes be?").
+				Description("Boxes you already have keep their kind. Delete them before you change this.").
+				Options(
+					huh.NewOption("Containers, which take less memory and need Docker", "podman"),
+					huh.NewOption("Virtual machines, which are kept apart better", "msb"),
+				).Value(&kind)}
 			sizes := make([]string, len(boxSettings))
-			var aboutBoxes []huh.Field
 			for i, setting := range boxSettings {
 				sizes[i] = cfg.BoxSettings[setting.name]
 				aboutBoxes = append(aboutBoxes, huh.NewInput().Title(setting.question).
@@ -232,6 +240,11 @@ func configCommand() *cobra.Command {
 				if sizes[i] != "" {
 					cfg.BoxSettings[setting.name] = sizes[i]
 				}
+			}
+			// Containers are what boxes are anyway, unless there are virtual
+			// machines already. Not saving it keeps those working.
+			if kind != "podman" {
+				cfg.BoxSettings["POUCH_VM"] = kind
 			}
 			if err := saveConfig(cfg); err != nil {
 				return err

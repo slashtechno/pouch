@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"io/fs"
 	"time"
 
@@ -378,12 +379,24 @@ func scanBox(row scanner) (Box, error) {
 	return b, err
 }
 
-func (s *Store) CreateBox(name string, userID int64) (Box, error) {
-	_, err := s.db.Exec(`INSERT INTO boxes (name, user_id, created_at) VALUES (?, ?, ?)`, name, userID, now())
+// CreateBox records a new box. madeWith is the server's POUCH_VM.
+func (s *Store) CreateBox(name string, userID int64, madeWith string) (Box, error) {
+	_, err := s.db.Exec(`INSERT INTO boxes (name, user_id, made_with, created_at) VALUES (?, ?, ?, ?)`, name, userID, madeWith, now())
 	if err != nil {
 		return Box{}, err
 	}
 	return s.BoxByName(name)
+}
+
+// OtherMadeWith returns what else than madeWith boxes here were made with, or
+// "" when there are no such boxes.
+func (s *Store) OtherMadeWith(madeWith string) (string, error) {
+	var other string
+	err := s.db.QueryRow(`SELECT made_with FROM boxes WHERE made_with <> ? LIMIT 1`, madeWith).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return other, err
 }
 
 func (s *Store) BoxByName(name string) (Box, error) {

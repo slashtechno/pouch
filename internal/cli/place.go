@@ -148,7 +148,7 @@ func connectLocal() (*client.Client, error) {
 		return nil, fmt.Errorf("%w; change it with pouch config, or in your shell if it is set there", err)
 	}
 	address, token, stop, err := server.StartLocal()
-	if errors.Is(err, vm.ErrNotInstalled) || errors.Is(err, vm.ErrNoKVM) {
+	if errors.Is(err, vm.ErrNoDocker) || errors.Is(err, vm.ErrNotInstalled) || errors.Is(err, vm.ErrNoKVM) {
 		return nil, fmt.Errorf("%w\n\nOr, to use boxes on a pouch server instead of this computer: pouch login <address>", err)
 	}
 	if err != nil {

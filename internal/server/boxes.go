@@ -180,7 +180,7 @@ func (s *Server) recordNewBox(owner store.User, name string) (store.Box, error) 
 	if err := s.checkBoxLimit(owner); err != nil {
 		return store.Box{}, err
 	}
-	return s.store.CreateBox(name, owner.ID)
+	return s.store.CreateBox(name, owner.ID, s.cfg.VM)
 }
 
 // checkBoxLimit says whether someone may have one more box.
@@ -346,7 +346,7 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 	}
 	isRunning, exists := running[b.Name]
 	if !exists && want {
-		return refuse(http.StatusConflict, "the disk of the box %s is gone, so it cannot start; delete what is left with: pouch rm %s", b.Name, b.Name)
+		return refuse(http.StatusConflict, "the disk of the box %s is not here, so it cannot start; if it is gone for good, delete what is left with: pouch rm %s", b.Name, b.Name)
 	}
 	// Every SSH connection comes through here asking for a start, so the
 	// usual case is that there is nothing to remember and nothing to do.

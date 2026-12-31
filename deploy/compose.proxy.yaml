@@ -1,0 +1,10 @@
+# For a server behind a proxy you already run: leaves Caddy out, and pouch listens
+# at localhost:8080. To use it, add this line to .env:
+#
+#   COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+
+services:
+  pouch:
+    ports: ["127.0.0.1:8080:8080"]
+  caddy:
+    profiles: [unused] # never started

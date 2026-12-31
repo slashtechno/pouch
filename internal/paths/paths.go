@@ -18,7 +18,8 @@ import (
 func Config() string { return folder("XDG_CONFIG_HOME", ".config") }
 
 // Data is the folder for things pouch creates and must not lose: this
-// computer's SSH key, and the boxes that run on this computer.
+// computer's SSH key, the list of boxes that run on this computer, and the
+// disks of those that are virtual machines.
 func Data() string { return folder("XDG_DATA_HOME", ".local/share") }
 
 // State is the folder for things that are fine to delete, such as logs.

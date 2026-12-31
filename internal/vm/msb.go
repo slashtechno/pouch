@@ -1,10 +1,10 @@
 package vm
 
-// The only file that runs microsandbox. To replace microsandbox with
-// another tool, write another implementation of VM beside this one.
+// Boxes as virtual machines, for those who choose them in pouch config, or with
+// deploy/compose.vm.yaml on a server. This is the only file that runs
+// microsandbox.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -28,19 +27,15 @@ type msbVM struct {
 	home string // MSB_HOME: where microsandbox keeps boxes and snapshots
 }
 
-const (
-	builderName = "pouch-builder" // temporary machine used to build the image
-	baseImage   = "debian:13"
-	// ImageDiskGB is the size of the image's disk. A box's disk can be
-	// larger but not smaller.
-	ImageDiskGB = 8
-)
+// ImageDiskGB is the size of the image's disk. A box's disk can be larger but
+// not smaller.
+const ImageDiskGB = 8
 
 // ErrNotInstalled is returned when microsandbox is missing.
 var ErrNotInstalled = errors.New("microsandbox, the tool that runs boxes, is not installed; install it with: curl -fsSL https://install.microsandbox.dev | sh")
 
 // ErrNoKVM is returned on a Linux machine that cannot run virtual machines.
-var ErrNoKVM = errors.New("this machine has no /dev/kvm, so it cannot run virtual machines, which is what boxes are; turn on virtualization in its BIOS or, on a rented server, ask for nested virtualization")
+var ErrNoKVM = errors.New("this machine has no /dev/kvm, which it needs to run boxes; turn on virtualization in its BIOS or, on a rented server, ask for nested virtualization. With Docker, pouch does not need it: https://github.com/slashtechno/pouch#start")
 
 // NewMsb finds msb and prepares its data folder.
 func NewMsb(home string) (VM, error) {
@@ -78,61 +73,12 @@ func (m *msbVM) run(ctx context.Context, args ...string) (string, error) {
 	return m.runWith(ctx, "", nil, args...)
 }
 
-// runWith is run for the few calls that need more: stdin is typed into
-// the command when it is not empty, and the command's output goes to
-// showTo as it appears, instead of being returned, when that is not nil.
+// runWith is run for the few calls that need more; see runCommand.
 func (m *msbVM) runWith(ctx context.Context, stdin string, showTo io.Writer, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, m.bin, args...)
 	cmd.Env = append(os.Environ(), "MSB_HOME="+m.home)
-	// Ctrl-C in a terminal goes to every program in the same group. In a
-	// group of its own, msb keeps going until pouch decides, by way of ctx,
-	// that it should stop.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	// Output and error messages are kept apart, so that a warning never
-	// ends up in the middle of output that is about to be read as JSON.
-	output := limitedBuffer{limit: 1 << 20}
-	complaints := limitedBuffer{limit: 1 << 20}
-	if showTo != nil {
-		cmd.Stdout = showTo
-		cmd.Stderr = showTo
-	} else {
-		cmd.Stdout = &output
-		cmd.Stderr = &complaints
-	}
-	if err := cmd.Run(); err != nil {
-		detail := strings.TrimSpace(complaints.String())
-		if detail == "" {
-			detail = err.Error()
-		}
-		return output.String(), fmt.Errorf("the VM tool failed (msb %s): %s", args[0], detail)
-	}
-	return output.String(), nil
+	return runCommand(cmd, strings.NewReader(stdin), showTo)
 }
-
-// limitedBuffer collects output up to a limit and quietly drops the rest.
-// Commands run inside a box are the box owner's to tamper with, and must
-// not be able to fill the server's memory.
-//
-// The bytes.Buffer is a named field on purpose. Embedding it would also
-// give this type the buffer's other ways of being written to, which know
-// nothing of the limit, and Go uses one of them when copying a command's
-// output.
-type limitedBuffer struct {
-	buffer bytes.Buffer
-	limit  int
-}
-
-func (b *limitedBuffer) Write(data []byte) (int, error) {
-	if room := b.limit - b.buffer.Len(); room > 0 {
-		b.buffer.Write(data[:min(room, len(data))])
-	}
-	return len(data), nil
-}
-
-func (b *limitedBuffer) String() string { return b.buffer.String() }
 
 func imageGroup(tag string) string { return "pouch-base-" + tag }
 
@@ -162,8 +108,7 @@ func (m *msbVM) HasImage(ctx context.Context, tag string) (bool, error) {
 
 func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
 	// A flat disk (rather than layers) is what lets Docker work inside.
-	// 1 GB is enough for the setup script, and a build that takes more
-	// can push a small server, such as a Raspberry Pi, into swapping.
+	// 1 GB is enough for the setup script.
 	_, err := m.run(ctx, "create", baseImage, "--name", builderName, "--replace",
 		"--memory", "1G", "--root-disk", fmt.Sprintf("flat:%dG", ImageDiskGB), "--quiet")
 	if err != nil {
@@ -264,7 +209,7 @@ func (m *msbVM) Import(ctx context.Context, path string, spec Spec) error {
 	group := tempGroup(spec.Name)
 	m.removeGroup(ctx, group)
 	if _, err := m.run(ctx, "snapshot", "import", group, "--file", path); err != nil {
-		return fmt.Errorf("this backup could not be read; the file may be damaged: %w", err)
+		return fmt.Errorf("this backup could not be read; it may be damaged, or hold a box that was a container, which cannot run here: %w", err)
 	}
 	defer m.removeGroup(ctx, group)
 	return m.createFrom(ctx, group, "", spec)
@@ -300,15 +245,17 @@ func (m *msbVM) Start(ctx context.Context, spec Spec) error {
 	return err
 }
 
-func (m *msbVM) SSHPort(ctx context.Context, name string) (int, error) {
+// DialSSH connects to a port that only this machine can connect to. createFrom
+// picks a free one, and Start another if some program has taken it since.
+func (m *msbVM) DialSSH(ctx context.Context, name string) (net.Conn, error) {
 	box, err := m.inspect(ctx, name)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if box.sshPort() == 0 {
-		return 0, fmt.Errorf("the box %s has no port for SSH, so it cannot be connected to; back it up and restore it to get one", name)
+		return nil, fmt.Errorf("the box %s has no port for SSH, so it cannot be connected to; back it up and restore it to get one", name)
 	}
-	return box.sshPort(), nil
+	return net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", box.sshPort()), dialTimeout)
 }
 
 // inspected is the part of "msb inspect" that pouch reads.

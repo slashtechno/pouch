@@ -1,6 +1,18 @@
-# The pouch server in a container. Boxes run inside this container as small
-# virtual machines, so it must be started with access to /dev/kvm (see
-# deploy/compose.yaml).
+# The pouch server in a container. Boxes run inside this container: as containers
+# (deploy/compose.yaml), or as virtual machines (deploy/compose.vm.yaml).
+
+# Boxes as containers. On your own computer pouch uses this part alone, and runs
+# outside it (internal/vm/docker.go), so it comes first and needs no other file.
+FROM debian:13-slim AS podman
+# e2fsprogs makes the boxes' disks. Podman needs nftables to connect boxes to the
+# internet. docker.go needs procps and socat. The echo gives Podman user IDs to
+# hand out; each box takes 65536.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates e2fsprogs nftables podman procps socat \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo "containers:1000000:100000000" > /etc/subuid \
+ && cp /etc/subuid /etc/subgid
 
 FROM golang:1.27 AS build
 WORKDIR /src
@@ -10,7 +22,8 @@ COPY . .
 # CGO off gives one self-contained file with no system libraries to match.
 RUN CGO_ENABLED=0 go build -trimpath -o /pouch ./cmd/pouch
 
-FROM debian:13-slim
+# Boxes as virtual machines, for deploy/compose.vm.yaml.
+FROM debian:13-slim AS vm
 # microsandbox is beta and changes quickly, so the version is pinned. Raise
 # it on purpose, and try creating a box afterwards.
 ARG MSB_VERSION=v0.8.7
@@ -27,4 +40,9 @@ ENV POUCH_DATA=/data \
     POUCH_ADDR=0.0.0.0:8080
 VOLUME /data
 EXPOSE 8080
+ENTRYPOINT ["pouch", "server", "run"]
+
+# This is last, because Docker builds the last one unless told otherwise.
+FROM podman
+COPY --from=build /pouch /usr/local/bin/pouch
 ENTRYPOINT ["pouch", "server", "run"]

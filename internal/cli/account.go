@@ -281,7 +281,8 @@ func printStatus(ctx context.Context) {
 		{"Sign-ins and choices", configPath()},
 		{"SSH settings for boxes", sshConfigPath()},
 		{"SSH key for boxes", sshKeyPath()},
-		{"Boxes on this computer", server.LocalDataDir()},
+		{"List of boxes on this computer", server.LocalDataDir()},
+		{"Disks of those boxes", "the Docker volume pouch-boxes, or that folder for virtual machines"},
 		{"Log of work on those boxes", localLogPath()},
 	})
 }

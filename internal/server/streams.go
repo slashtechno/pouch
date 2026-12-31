@@ -113,9 +113,9 @@ func (s *Server) sendBackup(ctx context.Context, ws *websocket.Conn, b store.Box
 
 // handleRestore makes a new box from an uploaded backup.
 //
-// The archive is unpacked by the VM tool on the server itself, outside any
-// box. Members are trusted that far. If that ever has to change, this is
-// the place to check the archive or the person.
+// The archive is unpacked on the server itself, outside any box. Members are
+// trusted that far. If that ever has to change, this is the place to check the
+// archive or the person.
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, u store.User) {
 	name := r.PathValue("name")
 	// Before receiving what may be gigabytes.
@@ -141,7 +141,7 @@ func (s *Server) receiveRestore(ctx context.Context, ws *websocket.Conn, u store
 	if err != nil {
 		return err
 	}
-	// A backup this server could hold as a box is no larger than a box.
+	// So that an upload cannot fill the server's disk.
 	limit := &atMost{to: file, left: int64(s.cfg.BoxDiskGB) << 30}
 	_, err = api.ReceiveArchive(ctx, ws, limit)
 	file.Close()
@@ -273,7 +273,7 @@ func (s *Server) transfersDir() string { return filepath.Join(s.cfg.DataDir, "tr
 
 // transferPath is a file name for a backup on its way in or out, in a new
 // folder of its own. Remove the folder afterwards, not just the file: when
-// it is interrupted, the VM tool leaves an unfinished file beside it.
+// it is interrupted, an unfinished file may be left beside it.
 func (s *Server) transferPath() (string, error) {
 	if err := os.MkdirAll(s.transfersDir(), 0o700); err != nil {
 		return "", err

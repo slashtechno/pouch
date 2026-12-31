@@ -23,6 +23,29 @@ import (
 	"github.com/slashtechno/pouch/internal/vm"
 )
 
+// Switching between virtual machines and containers must not lose track of
+// the disks of boxes that are already there.
+func TestSwitchingWaitsForOldBoxes(t *testing.T) {
+	ts := newTestServer(t)
+	_, alice := ts.signIn("alice", api.Member)
+	if err := alice.NewBox(t.Context(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	other := ts.cfg
+	other.VM = "podman"
+	refusal := "change it back"
+	if _, err := New(other); err == nil || !strings.Contains(err.Error(), refusal) {
+		t.Errorf("switching with a box present: %v", err)
+	}
+	if err := alice.DeleteBox(t.Context(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	// Podman itself is missing here, so this fails too, but later.
+	if _, err := New(other); err == nil || strings.Contains(err.Error(), refusal) {
+		t.Errorf("switching with no boxes left: %v", err)
+	}
+}
+
 type testServer struct {
 	*Server
 	http *httptest.Server

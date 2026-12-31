@@ -37,9 +37,10 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - Each package has one job, and a file is named for what a newcomer would
   look for (`proxy.go`, `tunnel` code in `streams.go`, `boxes.go`). Split a
   file when it starts doing two jobs, not to hit a line count.
-- All SQL lives in `internal/store/store.go`. All calls to the VM tool live
-  in `internal/vm/msb.go`, behind the small `vm.VM` interface, so the tool
-  can be swapped. Nothing else may run `msb`.
+- All SQL lives in `internal/store/store.go`. What runs the boxes is behind
+  the small `vm.VM` interface: microsandbox in `internal/vm/msb.go`, and Podman
+  in `internal/vm/podman.go` and `docker.go`, which is the default. Nothing else
+  may run `msb` or `podman`. Two are enough; do not add a third.
 - Request and response shapes live in `internal/api`, shared by server and
   CLI.
 - What goes into a box is the `image/` folder: `setup.sh` and the files it
@@ -48,6 +49,8 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - The VM tool, microsandbox, was chosen after trying it on a Mac and a
   Raspberry Pi 5: it runs inside a container given `/dev/kvm`, boots
   systemd, and its `msb` command does everything pouch needs without cgo.
+  Podman, not Docker, makes the boxes that are containers, because it can run a
+  plain folder as a box and gives each box its own range of user IDs.
 - Documentation is the README and three pages in `docs/`. Write it the way
   you would explain it to a friend: short, in order of what they need
   first, without a heading or a table for every thought. Add a page only
@@ -66,8 +69,8 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
   `internal/server/boxes.go`, `ensureSSHKey` in `internal/cli/ssh.go` and
   `loadOrCreateSSHKey` in `internal/server/boxssh.go`.
 - Schema changes are new files in `internal/store/migrations/`; never edit
-  an applied migration. The next is number 003: a 002 was on `main` for an
-  evening, and a database that ran it would skip another one.
+  an applied migration. There is no 002: one was on `main` for an evening,
+  and a database that ran it would skip another.
 - Error messages reach people through the CLI, which capitalises the first
   letter. Start them with an ordinary word, not a name or hostname, and say
   what to do next when there is something to do.
@@ -81,7 +84,7 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `internal/api` | the shapes of requests and replies |
 | `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH and what takes long: new, copy, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
 | `internal/store` | every SQL statement, and the migrations |
-| `internal/vm` | starting and stopping virtual machines |
+| `internal/vm` | starting and stopping boxes: containers (`podman.go`, and `docker.go` for your own computer), or virtual machines (`msb.go`) |
 | `internal/paths` | where pouch keeps its files on a computer |
 | `image` | what goes into a box |
 | `deploy` | the container setup for a server |
@@ -103,7 +106,11 @@ command follows the same path.
 - A copied or restored box gets a new SSH host key.
 - A box reaches the internet but not the machine it is on, that machine's
   network, or other boxes. microsandbox does this by default; never pass it
-  an option that loosens it.
+  an option that loosens it. Boxes that are containers can reach all three; the
+  owner chose that over firewall rules in pouch.
+- Root in a box is never root on the server. For containers that rests on
+  `--userns=auto` in `internal/vm/podman.go`; the options beside it are unsafe
+  without it.
 
 ## Checking your work
 
@@ -113,5 +120,6 @@ go build ./... && go vet ./... && go test ./...
 POUCH_VM=fake POUCH_DATA=$(mktemp -d) go run ./cmd/pouch server run
 ```
 
-Real boxes need microsandbox (`msb`) and either an Apple Silicon Mac or
-Linux with `/dev/kvm`. See `docs/` for using, running and deploying.
+Boxes on your own computer need Docker, or microsandbox (`msb`) and either an Apple
+Silicon Mac or Linux with `/dev/kvm`. `pouch server run` can make containers only in
+what `deploy/compose.yaml` sets up. See `docs/` for using, running and deploying.

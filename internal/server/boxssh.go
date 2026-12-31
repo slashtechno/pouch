@@ -1,10 +1,10 @@
 package server
 
-// Connections into boxes. Each box runs an ordinary SSH server on one
-// published port, and there are two ways in:
+// Connections into boxes. Each box runs an ordinary SSH server, and
+// there are two ways in:
 //
 //   - A person's own SSH connection, carried by the tunnel (handleSSH in
-//     streams.go), goes straight to that port: dialSSHPort. Connecting is
+//     streams.go), goes straight to it: dialSSHPort. Connecting is
 //     using the box, so a stopped box is started.
 //   - A visitor to an app goes through the server's own SSH connection
 //     into the box, which forwards to the app's port: dialBox. So exposing
@@ -72,18 +72,14 @@ func (s *Server) sshClient(ctx context.Context, b store.Box) (*ssh.Client, error
 	if err != nil {
 		return nil, fmt.Errorf("there is no usable SSH host key on record for %s", b.Name)
 	}
-	address, err := s.sshAddress(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	conn, err := s.vm.DialSSH(ctx, b.Name)
 	if err != nil {
 		return nil, err
 	}
 	// A box that accepts the connection and then says nothing must not
 	// hold this up for ever, so the whole greeting gets ten seconds.
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
-	sshConn, channels, requests, err := ssh.NewClientConn(conn, address, &ssh.ClientConfig{
+	sshConn, channels, requests, err := ssh.NewClientConn(conn, b.Name, &ssh.ClientConfig{
 		User:            "dev",
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(s.sshKey)},
 		HostKeyCallback: ssh.FixedHostKey(hostKey),
@@ -124,7 +120,7 @@ func (s *Server) dropSSHClient(boxID int64) {
 // seconds to come back up.
 func (s *Server) dialBox(ctx context.Context, b store.Box, port int) (net.Conn, error) {
 	// A box stopped on purpose is not tried: nothing of it is listening,
-	// and its port may be in use by some other program by now.
+	// and something else may be at its address by now.
 	if !b.WantRunning {
 		return nil, stoppedOnPurpose(b)
 	}
@@ -202,20 +198,5 @@ func (s *Server) dialSSHPort(ctx context.Context, b store.Box) (net.Conn, error)
 	if err := s.setRunning(ctx, b, api.Start); err != nil {
 		return nil, err
 	}
-	address, err := s.sshAddress(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	dialer := net.Dialer{Timeout: 5 * time.Second}
-	return dialer.DialContext(ctx, "tcp", address)
-}
-
-// sshAddress is where the server reaches a box's SSH server. The port can
-// change when a box starts, so the answer is not kept.
-func (s *Server) sshAddress(ctx context.Context, b store.Box) (string, error) {
-	port, err := s.vm.SSHPort(ctx, b.Name)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("127.0.0.1:%d", port), nil
+	return s.vm.DialSSH(ctx, b.Name)
 }

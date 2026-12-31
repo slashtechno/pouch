@@ -16,6 +16,7 @@ package server
 import (
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -48,7 +49,7 @@ func StartLocal() (address, token string, stop func(), err error) {
 		URL:       "http://" + listener.Addr().String(),
 		AppDomain: "localhost",
 		DataDir:   LocalDataDir(),
-		VM:        env("POUCH_VM", "msb"),
+		VM:        os.Getenv("POUCH_VM"), // empty: like the boxes that are here, or containers
 		Admin:     "admin",
 	}
 	if err := boxSettingsFromEnv(&cfg); err != nil {
