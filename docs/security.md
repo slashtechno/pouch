@@ -3,13 +3,31 @@
 ## Who is trusted
 
 Code in a box is not trusted. A box is a virtual machine with its own
-kernel, and cannot read your computer's files or another box's.
+kernel, and cannot read your computer's files or another box's. It can
+reach the internet, but not your computer, other machines on your network
+or other boxes. A server's public address is part of the internet, though:
+what listens there, boxes can reach like anyone else, even past a firewall
+your provider puts in front.
 
 The server is trusted. It holds a key to every box, tells your computer
 which host key to expect from a box, and can read anything that passes
 through an app's web address. Run your own, or use one run by someone you
 trust. Admins are trusted with every box on their server: they can connect
 to any of them and open any private app.
+
+### Boxes that are containers
+
+With `POUCH_VM=incus` a box has the same limits, but they rest on less. A
+container shares the kernel of the machine it is on, so one bug in that
+kernel can let code out of its box and into everything else there. A box
+can also slow the others down more, and code that tries to can get past its
+disk limit and fill the space set aside for all boxes. So:
+
+- Keep the machine updated, and restart it when there is a new kernel.
+- Keep nothing else of value on it.
+- Give accounts only to people you would trust with the machine itself.
+
+For running code you have reason to suspect, use virtual machines.
 
 ## How the server protects you from boxes
 
@@ -82,9 +100,12 @@ email.
 
 A backup file contains everything in the box, including saved sign-ins. A
 copied or restored box gets a new SSH host key. That reset runs inside the
-box, so restore backups only from people you trust. A server unpacks an
-uploaded backup itself, outside any box, which is one of the ways it trusts
-its members.
+box, so restore backups only from people you trust.
+
+A server unpacks an uploaded backup itself, outside any box. With Incus,
+pouch first takes out everything but the box's own files, and refuses files
+that would reach outside it. With virtual machines it relies on
+microsandbox for that, which is one of the ways a server trusts its members.
 
 `pouch ssh -A` lets the box use your SSH and GPG keys while you are
 connected. The keys never leave your computer, but anything running in the

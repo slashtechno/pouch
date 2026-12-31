@@ -37,9 +37,10 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - Each package has one job, and a file is named for what a newcomer would
   look for (`proxy.go`, `tunnel` code in `streams.go`, `boxes.go`). Split a
   file when it starts doing two jobs, not to hit a line count.
-- All SQL lives in `internal/store/store.go`. All calls to the VM tool live
-  in `internal/vm/msb.go`, behind the small `vm.VM` interface, so the tool
-  can be swapped. Nothing else may run `msb`.
+- All SQL lives in `internal/store/store.go`. The tools that run boxes are
+  each called from one file, behind the small `vm.VM` interface:
+  `internal/vm/msb.go` runs `msb`, `internal/vm/incus.go` runs `incus`, and
+  nothing else may.
 - Request and response shapes live in `internal/api`, shared by server and
   CLI.
 - What goes into a box is the `image/` folder: `setup.sh` and the files it
@@ -48,6 +49,9 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - The VM tool, microsandbox, was chosen after trying it on a Mac and a
   Raspberry Pi 5: it runs inside a container given `/dev/kvm`, boots
   systemd, and its `msb` command does everything pouch needs without cgo.
+  It is the default because virtual machines are the stronger wall. Incus
+  is for machines that cannot run them, such as many VPSs. A third tool
+  has to run somewhere these two cannot.
 - Documentation is the README and three pages in `docs/`. Write it the way
   you would explain it to a friend: short, in order of what they need
   first, without a heading or a table for every thought. Add a page only
@@ -78,16 +82,16 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `internal/cli` | the commands: what you type and what gets printed |
 | `internal/client` | one method per API request |
 | `internal/api` | the shapes of requests and replies |
-| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH, backup, restore and copy), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
+| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), changing `POUCH_VM` (`switch.go`), the API (`api*.go`, and `streams.go` for SSH and what takes long: new, copy, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
 | `internal/store` | every SQL statement, and the migrations |
-| `internal/vm` | starting and stopping virtual machines |
+| `internal/vm` | the tools that run boxes: virtual machines (`msb.go`) or containers (`incus.go`, and `backup.go`, which checks backups for it) |
 | `internal/paths` | where pouch keeps its files on a computer |
 | `image` | what goes into a box |
-| `deploy` | the container setup for a server |
+| `deploy` | running a server with Docker, or with systemd (`pouch.service`) |
 
 `pouch new shop` runs through them in order: `cli/boxes.go` calls
-`client.NewBox`, which sends `POST /api/boxes`; `server/api.go` routes that
-to `handleNewBox`, and `newBox` in `server/boxes.go` does the work. Every
+`client.NewBox`, which opens `/api/boxes/shop/new`; `server/api.go` routes
+that to `handleNewBox`, and `newBox` in `server/boxes.go` does the work. Every
 command follows the same path.
 
 ## Security rules that must survive any refactor
@@ -100,13 +104,19 @@ command follows the same path.
   hashes. (The short code `pouch login` shows is not a secret: it is useless
   without the secret half the waiting computer holds, which is hashed.)
 - A copied or restored box gets a new SSH host key.
+- A box reaches the internet but not the machine it is on, that machine's
+  network, or other boxes. microsandbox does this by default; for Incus it
+  is in `incusRules` and `incusProfile`.
+- A backup is untrusted too. It may hold files, but never settings of the
+  box. For Incus, `internal/vm/backup.go` makes sure of that.
 
 ## Checking your work
 
 ```sh
 go build ./... && go vet ./... && go test ./...
-POUCH_VM=fake go run ./cmd/pouch server run     # no virtual machines needed
+POUCH_VM=fake go run ./cmd/pouch server run     # no real boxes needed
 ```
 
 Real boxes need microsandbox (`msb`) and either an Apple Silicon Mac or
-Linux with `/dev/kvm`. See `docs/` for using, running and deploying.
+Linux with `/dev/kvm`. `POUCH_VM=incus` needs a Debian 13 machine, which may
+be a virtual one. See `docs/` for using, running and deploying.

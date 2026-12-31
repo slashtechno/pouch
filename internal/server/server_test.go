@@ -14,6 +14,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -532,5 +534,51 @@ func TestUnknownMachineIsLeftAlone(t *testing.T) {
 	machines, err := ts.vm.Running(ctx)
 	if _, exists := machines["lost"]; err != nil || !exists {
 		t.Errorf("the machine is gone (%v)", err)
+	}
+}
+
+// The tools behind POUCH_VM cannot open each other's boxes, so changing
+// the setting must not leave any behind.
+func TestSwitchingVMTool(t *testing.T) {
+	ts := newTestServer(t)
+	ctx := context.Background()
+	_, alice := ts.signIn("alice", api.Member)
+	if err := alice.NewBox(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	// As if everything so far had been made with msb.
+	if err := ts.store.SetVMTool("msb"); err != nil {
+		t.Fatal(err)
+	}
+	// An msb that has no machines, so that the test needs no real one.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "msb"), []byte("#!/bin/sh\necho '[]'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	leftover := filepath.Join(ts.cfg.DataDir, "vm", "image")
+	if err := os.MkdirAll(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ts.openVM(); err == nil || !strings.Contains(err.Error(), "shop") {
+		t.Fatalf("switching with a box left gave %v, want a refusal that names it", err)
+	}
+	if err := alice.DeleteBox(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	ts.cfg.VM = "fkae"
+	if _, err := ts.openVM(); err == nil {
+		t.Error("a mistyped POUCH_VM was accepted")
+	}
+	ts.cfg.VM = "fake"
+	if _, err := os.Stat(leftover); err != nil {
+		t.Fatalf("a refused switch deleted something: %v", err)
+	}
+	if _, err := ts.openVM(); err != nil {
+		t.Fatalf("switching with no boxes left: %v", err)
+	}
+	if _, err := os.Stat(leftover); err == nil {
+		t.Error("the old tool's files are still there after switching")
 	}
 }

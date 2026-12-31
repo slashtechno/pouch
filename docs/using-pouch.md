@@ -6,7 +6,7 @@ where pouch keeps its files.
 
 ## Boxes
 
-A box is a small virtual machine running Debian. You are `dev`, and `sudo`
+A box is a small Linux machine running Debian. You are `dev`, and `sudo`
 asks for no password. Nothing in the box can reach the files on your own
 computer. Its name is 2 to 32 lowercase letters, digits and dashes,
 starting with a letter.
@@ -154,9 +154,9 @@ pouch backup shop                              # writes shop-2026-01-31.pouchbox
 pouch restore shop-2026-01-31.pouchbox shop3
 ```
 
-The box stops for a moment while a copy or backup is taken. A backup holds
-everything in the box, including any sign-ins saved there, so keep it as
-safe as you would keep those.
+The box is stopped while a copy or backup is made, and then started again. A
+backup holds everything in the box, including any sign-ins saved there, so
+keep it as safe as you would keep those.
 
 ## Changing, upgrading and removing pouch
 
@@ -175,4 +175,6 @@ Boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
 memory apply to a box each time it starts, disk only to new boxes.
 
 To remove pouch from your computer, delete your boxes with `pouch rm`,
-then the folders `pouch status` lists, and the `pouch` program itself.
+then the folders `pouch status` lists, and the `pouch` program itself. If
+you use `POUCH_VM=incus`, see also
+[removing pouch from Incus](running-a-server.md#switching-between-the-two).

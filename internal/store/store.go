@@ -437,6 +437,18 @@ func (s *Store) DeleteBox(id int64) error {
 	return err
 }
 
+// VMTool is the tool the boxes were made with, as named by POUCH_VM.
+func (s *Store) VMTool() (string, error) {
+	var name string
+	err := s.db.QueryRow(`SELECT name FROM vm_tool`).Scan(&name)
+	return name, err
+}
+
+func (s *Store) SetVMTool(name string) error {
+	_, err := s.db.Exec(`UPDATE vm_tool SET name = ?`, name)
+	return err
+}
+
 // ---- apps ----
 
 const selectApp = `

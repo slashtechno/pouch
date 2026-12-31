@@ -1,8 +1,8 @@
 # You are working inside a pouch box
 
-This machine is a small Linux virtual machine (Debian 13) that belongs to
-the person you are helping. It exists so that work can happen away from
-their own computer. It is theirs to change and safe to break.
+This is a small Linux machine (Debian 13) that belongs to the person you
+are helping. It exists so that work can happen away from their own
+computer. It is theirs to change and safe to break.
 
 - You are the user `dev`. `sudo` needs no password. Docker is installed and
   running.
