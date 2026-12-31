@@ -1,7 +1,8 @@
 package cli
 
-// config.json, where the CLI remembers sign-ins and choices. Choosing where
-// a command's boxes are ("pouch use", --on) is in place.go.
+// config.json, where the CLI remembers sign-ins and choices, and "pouch
+// config", which asks for those choices. Choosing where a command's boxes
+// are ("pouch use", --on) is in place.go.
 
 import (
 	"encoding/json"
@@ -9,10 +10,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"charm.land/huh/v2"
 	"github.com/slashtechno/pouch/internal/client"
 	"github.com/slashtechno/pouch/internal/paths"
+	"github.com/slashtechno/pouch/internal/server"
+	"github.com/spf13/cobra"
 )
 
 // "pouch status" prints these paths.
@@ -33,6 +38,10 @@ type config struct {
 	// which means: copy everything, into every new box.
 	SkipSettings           []string `json:"skip_settings,omitempty"`
 	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
+
+	// How big boxes on this computer are: values for the names in
+	// boxSettings.
+	BoxSettings map[string]string `json:"box_settings,omitempty"`
 }
 
 // signIn is this computer's sign-in to one server, made by "pouch login".
@@ -129,4 +138,106 @@ func writeFile(path string, content []byte) error {
 		os.Remove(temporary.Name())
 	}
 	return err
+}
+
+// boxSettings are what "pouch config" asks about boxes on this computer.
+// They are the settings a server has, under the same names. There they are
+// environment variables, and one that is set wins here too.
+var boxSettings = []struct{ name, question, usual string }{
+	{"POUCH_BOX_CPUS", "CPUs for each box", "2"},
+	{"POUCH_BOX_MEMORY_GB", "Most memory a box may use, in GB", "2"},
+	{"POUCH_BOX_DISK_GB", "Most disk a new box may use, in GB", "20"},
+}
+
+// useBoxSettings puts what was chosen where the server's code looks for it.
+func (cfg config) useBoxSettings() {
+	for name, value := range cfg.BoxSettings {
+		if os.Getenv(name) == "" {
+			os.Setenv(name, value)
+		}
+	}
+}
+
+// configCommand is "pouch config". The answers are kept in config.json.
+func configCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "config",
+		Short: "Choose what is copied into boxes, and how big boxes are",
+		Long: "Asks which settings pouch copy-settings copies (your git name and email,\n" +
+			"and those of each coding agent), and whether pouch new copies them into\n" +
+			"every new box. Then it asks how big boxes on this computer may get.",
+		Args:    argCount(0, 0),
+		GroupID: "boxes",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			names := settingNames()
+			if !interactive() {
+				return fmt.Errorf("this asks questions, so it needs a terminal. The answers are kept in %s: "+
+					"skip_settings, a list of any of %q; skip_settings_in_new_boxes, true or false; "+
+					"and box_settings, such as {\"POUCH_BOX_CPUS\": \"4\"}", configPath(), names)
+			}
+			cfg, err := readConfig()
+			if err != nil {
+				return err
+			}
+			var options []huh.Option[string]
+			for _, name := range names {
+				options = append(options, huh.NewOption(name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+			}
+			var chosen []string
+			intoNew := !cfg.SkipSettingsInNewBoxes
+
+			sizes := make([]string, len(boxSettings))
+			var aboutBoxes []huh.Field
+			for i, setting := range boxSettings {
+				sizes[i] = cfg.BoxSettings[setting.name]
+				aboutBoxes = append(aboutBoxes, huh.NewInput().Title(setting.question).
+					Placeholder(setting.usual).Value(&sizes[i]).
+					Validate(func(value string) error {
+						// Check this answer alone, whatever the others are.
+						for _, s := range boxSettings {
+							os.Unsetenv(s.name)
+						}
+						os.Setenv(setting.name, value)
+						return server.CheckBoxSettings()
+					}))
+			}
+
+			err = huh.NewForm(
+				huh.NewGroup(
+					huh.NewMultiSelect[string]().Title("What should be copied into boxes?").
+						Description("Space ticks and unticks, Enter goes on.").
+						Options(options...).Value(&chosen).
+						Height(len(options)+2), // the title and description count too
+					huh.NewConfirm().Title("Copy it into every new box?").
+						Description("Either way, pouch copy-settings <box> copies it when you ask.").
+						Affirmative("Yes").Negative("No").Value(&intoNew),
+				),
+				huh.NewGroup(aboutBoxes...).Title("Boxes on this computer").
+					Description("A server has its own settings. Leave a size empty for the usual one."),
+			).Run()
+			if err != nil {
+				return err
+			}
+			// Read again: pouch login or pouch use in another terminal
+			// may have changed the file while the questions were open.
+			if cfg, err = readConfig(); err != nil {
+				return err
+			}
+			cfg.SkipSettingsInNewBoxes = !intoNew
+			cfg.SkipSettings = slices.DeleteFunc(names, func(name string) bool {
+				return slices.Contains(chosen, name)
+			})
+			cfg.BoxSettings = map[string]string{}
+			for i, setting := range boxSettings {
+				if sizes[i] != "" {
+					cfg.BoxSettings[setting.name] = sizes[i]
+				}
+			}
+			if err := saveConfig(cfg); err != nil {
+				return err
+			}
+			done("Saved your choices. CPUs and memory apply when a box next starts")
+			return nil
+		},
+	}
 }

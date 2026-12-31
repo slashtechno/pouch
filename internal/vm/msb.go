@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -37,8 +39,14 @@ const (
 // ErrNotInstalled is returned when microsandbox is missing.
 var ErrNotInstalled = errors.New("microsandbox, the tool that runs boxes, is not installed; install it with: curl -fsSL https://install.microsandbox.dev | sh")
 
+// ErrNoKVM is returned on a Linux machine that cannot run virtual machines.
+var ErrNoKVM = errors.New("this machine has no /dev/kvm, so it cannot run virtual machines, which is what boxes are; turn on virtualization in its BIOS or, on a rented server, ask for nested virtualization")
+
 // NewMsb finds msb and prepares its data folder.
 func NewMsb(home string) (VM, error) {
+	if _, err := os.Stat("/dev/kvm"); runtime.GOOS == "linux" && errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNoKVM
+	}
 	bin, err := findMsb()
 	if err != nil {
 		return nil, err
@@ -76,6 +84,10 @@ func (m *msbVM) run(ctx context.Context, args ...string) (string, error) {
 func (m *msbVM) runWith(ctx context.Context, stdin string, showTo io.Writer, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, m.bin, args...)
 	cmd.Env = append(os.Environ(), "MSB_HOME="+m.home)
+	// Ctrl-C in a terminal goes to every program in the same group. In a
+	// group of its own, msb keeps going until pouch decides, by way of ctx,
+	// that it should stop.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -204,7 +216,7 @@ func (m *msbVM) createFrom(ctx context.Context, group, checkpoint string, spec S
 		// whatever the owner has enabled.
 		"--init", "auto",
 		"--cpus", fmt.Sprint(spec.CPUs),
-		"--memory", fmt.Sprintf("%dM", spec.MemoryMB),
+		"--memory", fmt.Sprintf("%dG", spec.MemoryGB),
 		"--root-disk", fmt.Sprintf("%dG", spec.DiskGB),
 		"--port", sshPortMapping(port),
 		"--quiet"}
@@ -252,7 +264,7 @@ func (m *msbVM) Import(ctx context.Context, path string, spec Spec) error {
 	group := tempGroup(spec.Name)
 	m.removeGroup(ctx, group)
 	if _, err := m.run(ctx, "snapshot", "import", group, "--file", path); err != nil {
-		return err
+		return fmt.Errorf("this backup could not be read; the file may be damaged: %w", err)
 	}
 	defer m.removeGroup(ctx, group)
 	return m.createFrom(ctx, group, "", spec)
@@ -267,7 +279,7 @@ func (m *msbVM) Start(ctx context.Context, spec Spec) error {
 	if box.Status != "running" {
 		changes := []string{"modify", spec.Name,
 			"--cpus", fmt.Sprint(spec.CPUs),
-			"--memory", fmt.Sprintf("%dM", spec.MemoryMB)}
+			"--memory", fmt.Sprintf("%dG", spec.MemoryGB)}
 		// While the box was stopped, another program may have taken the
 		// port that led to it. The box would then refuse to start, so it
 		// moves to a free one.

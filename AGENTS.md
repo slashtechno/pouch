@@ -66,7 +66,8 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
   `internal/server/boxes.go`, `ensureSSHKey` in `internal/cli/ssh.go` and
   `loadOrCreateSSHKey` in `internal/server/boxssh.go`.
 - Schema changes are new files in `internal/store/migrations/`; never edit
-  an applied migration.
+  an applied migration. The next is number 003: a 002 was on `main` for an
+  evening, and a database that ran it would skip another one.
 - Error messages reach people through the CLI, which capitalises the first
   letter. Start them with an ordinary word, not a name or hostname, and say
   what to do next when there is something to do.
@@ -78,7 +79,7 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `internal/cli` | the commands: what you type and what gets printed |
 | `internal/client` | one method per API request |
 | `internal/api` | the shapes of requests and replies |
-| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH, backup, restore and copy), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
+| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH and what takes long: new, copy, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
 | `internal/store` | every SQL statement, and the migrations |
 | `internal/vm` | starting and stopping virtual machines |
 | `internal/paths` | where pouch keeps its files on a computer |
@@ -86,7 +87,7 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `deploy` | the container setup for a server |
 
 `pouch new shop` runs through them in order: `cli/boxes.go` calls
-`client.NewBox`, which sends `POST /api/boxes`; `server/api.go` routes that
+`client.NewBox`, which opens `/api/boxes/shop/new`; `server/api.go` routes that
 to `handleNewBox`, and `newBox` in `server/boxes.go` does the work. Every
 command follows the same path.
 
@@ -100,12 +101,16 @@ command follows the same path.
   hashes. (The short code `pouch login` shows is not a secret: it is useless
   without the secret half the waiting computer holds, which is hashed.)
 - A copied or restored box gets a new SSH host key.
+- A box reaches the internet but not the machine it is on, that machine's
+  network, or other boxes. microsandbox does this by default; never pass it
+  an option that loosens it.
 
 ## Checking your work
 
 ```sh
 go build ./... && go vet ./... && go test ./...
-POUCH_VM=fake go run ./cmd/pouch server run     # no virtual machines needed
+# without virtual machines, and with a data folder to throw away:
+POUCH_VM=fake POUCH_DATA=$(mktemp -d) go run ./cmd/pouch server run
 ```
 
 Real boxes need microsandbox (`msb`) and either an Apple Silicon Mac or

@@ -22,7 +22,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/slashtechno/pouch/image"
-	"github.com/slashtechno/pouch/internal/api"
 	"github.com/slashtechno/pouch/internal/store"
 	"github.com/slashtechno/pouch/internal/vm"
 )
@@ -49,8 +48,7 @@ type Server struct {
 	tunnelsMu sync.Mutex
 	// appsMu makes changes to which app is at which address take turns.
 	appsMu sync.Mutex
-	// streams counts the copies, backups, restores and image builds in
-	// progress.
+	// streams counts the new boxes, copies, backups and restores in progress.
 	streams sync.WaitGroup
 	// stopping is set when the server is shutting down.
 	stopping     atomic.Bool
@@ -307,12 +305,6 @@ func (s *Server) startWantedBoxes(ctx context.Context) {
 			log.Printf("started box %s", b.Name)
 		}
 	}
-}
-
-// status reports the server's version. It is also how a client finds out
-// that a server is there.
-func (s *Server) status() api.Status {
-	return api.Status{Version: Version}
 }
 
 // tidyEvery removes expired codes and sessions now and then.

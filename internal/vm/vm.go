@@ -12,7 +12,7 @@ import (
 type Spec struct {
 	Name     string
 	CPUs     int
-	MemoryMB int
+	MemoryGB int
 	DiskGB   int
 }
 

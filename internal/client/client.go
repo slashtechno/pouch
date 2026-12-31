@@ -41,33 +41,6 @@ func (c *Client) unreachable(cause error) error {
 	return fmt.Errorf("%w at %s (%v)", ErrUnreachable, c.Server, cause)
 }
 
-// request sends one API request. A reply of 400 or above comes back as an
-// error carrying the server's explanation.
-func (c *Client) request(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.Server+"/api"+path, body)
-	if err != nil {
-		return nil, err
-	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err() // cancelled, for example with Ctrl-C
-		}
-		return nil, c.unreachable(err)
-	}
-	if resp.StatusCode >= 400 {
-		defer resp.Body.Close()
-		return nil, readError(resp)
-	}
-	return resp, nil
-}
-
 // readError reads the server's explanation, sent as {"error": "..."}.
 func readError(resp *http.Response) error {
 	var reply struct {
@@ -81,22 +54,38 @@ func readError(resp *http.Response) error {
 }
 
 // call sends a JSON request and decodes a JSON reply. in and out may be
-// nil.
+// nil. A reply of 400 or above comes back as an error carrying the server's
+// explanation.
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
-	contentType := ""
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		body, contentType = bytes.NewReader(data), "application/json"
+		body = bytes.NewReader(data)
 	}
-	resp, err := c.request(ctx, method, path, body, contentType)
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+"/api"+path, body)
 	if err != nil {
 		return err
 	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // cancelled, for example with Ctrl-C
+		}
+		return c.unreachable(err)
+	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return readError(resp)
+	}
 	if out == nil {
 		return nil
 	}
@@ -156,16 +145,6 @@ func (c *Client) Image(ctx context.Context) (api.Image, error) {
 	return out, err
 }
 
-// BuildImage builds that image, or waits for a build already going on.
-func (c *Client) BuildImage(ctx context.Context) error {
-	ws, err := c.stream(ctx, "/image/build")
-	if err != nil {
-		return err
-	}
-	defer ws.CloseNow()
-	return result(ctx, ws, io.Discard)
-}
-
 func (c *Client) NewBox(ctx context.Context, name string) error {
 	ws, err := c.stream(ctx, "/boxes/"+url.PathEscape(name)+"/new")
 	if err != nil {
@@ -186,10 +165,8 @@ func (c *Client) DeleteBox(ctx context.Context, name string) error {
 }
 
 // BoxAction runs api.Start, api.Stop or api.Restart on a box.
-func (c *Client) BoxAction(ctx context.Context, name, action string) (api.Box, error) {
-	var out api.Box
-	err := c.call(ctx, "POST", "/boxes/"+url.PathEscape(name)+"/"+action, nil, &out)
-	return out, err
+func (c *Client) BoxAction(ctx context.Context, name, action string) error {
+	return c.call(ctx, "POST", "/boxes/"+url.PathEscape(name)+"/"+action, nil, nil)
 }
 
 // CopyBox makes a new box from a copy of another.
@@ -335,5 +312,5 @@ func lost(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err() // cancelled, for example with Ctrl-C
 	}
-	return fmt.Errorf("%w (%v)", ErrLost, err)
+	return fmt.Errorf("%w (%v); see what is there with pouch ls, then run the command again", ErrLost, err)
 }

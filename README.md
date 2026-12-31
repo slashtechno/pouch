@@ -18,10 +18,10 @@ pouch new shop
 ```
 
 If your terminal says `pouch: command not found`, run
-`echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc` and open a new
-terminal. The first box takes a few minutes, because pouch downloads and
-installs what goes into every box. After that a new box takes about a
-second.
+`echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc` (`~/.bashrc` on most
+Linux) and open a new terminal. The first box takes a few minutes, because
+pouch downloads and installs what goes into every box. After that a new box
+takes about a second.
 
 If your boxes are on a [pouch server](docs/running-a-server.md) instead,
 skip the `curl` line and run `pouch login <its address>`. `pouch use`

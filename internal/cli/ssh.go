@@ -184,7 +184,7 @@ func sshCommands() []*cobra.Command {
 			}
 			key := strings.Fields(b.SSHHostKey)
 			if len(key) < 2 {
-				return fmt.Errorf("there is no SSH host key on record for %s", b.Name)
+				return fmt.Errorf("the box %s was not finished; finish it with: pouch restart %s", b.Name, b.Name)
 			}
 			// One line in the format of a known_hosts file.
 			fmt.Println(args[0], key[0], key[1])

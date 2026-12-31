@@ -249,9 +249,9 @@ func login(ctx context.Context, address string) error {
 // printStatus answers "what is pouch doing on this computer?": where
 // boxes live, and every file pouch keeps.
 func printStatus(ctx context.Context) {
-	cfg, err := readConfig()
+	cfg, _ := readConfig() // place reads the same file, and says what is wrong
 	s, onServer, placeErr := place()
-	if err != nil || placeErr != nil {
+	if placeErr != nil {
 		// Still print the paths below: they say where the trouble is.
 		fmt.Printf("Where boxes live could not be worked out:\n\n  %s\n", sentence(placeErr))
 	} else if !onServer {

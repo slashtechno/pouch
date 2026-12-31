@@ -100,6 +100,10 @@ echo "==> Cleaning up"
 # their services while an image is built. A box is a whole machine, where
 # "apt-get install" should start them.
 rm /usr/sbin/policy-rc.d
+# Every new box must have its own machine ID. systemd makes one when a box first
+# starts if this file is empty and D-Bus has no copy it could use instead.
+: > /etc/machine-id
+rm -f /var/lib/dbus/machine-id
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache /home/dev/.cache /opt/pouch-image
 echo "==> Done"

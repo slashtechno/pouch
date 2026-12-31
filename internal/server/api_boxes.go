@@ -26,7 +26,17 @@ func (s *Server) handleGetBox(w http.ResponseWriter, r *http.Request, u store.Us
 		writeError(w, err)
 		return
 	}
-	s.writeBox(w, r, b, http.StatusOK)
+	apps, err := s.store.ListApps(b.OwnerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	running, err := s.vm.Running(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.toAPIBox(b, running, apps))
 }
 
 func (s *Server) handleDeleteBox(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -56,7 +66,7 @@ func (s *Server) handleSetRunning(w http.ResponseWriter, r *http.Request, u stor
 		writeError(w, err)
 		return
 	}
-	s.writeBox(w, r, b, http.StatusOK)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) listBoxes(ctx context.Context, u store.User) ([]api.Box, error) {
@@ -77,25 +87,4 @@ func (s *Server) listBoxes(ctx context.Context, u store.User) ([]api.Box, error)
 		out = append(out, s.toAPIBox(b, running, apps))
 	}
 	return out, nil
-}
-
-// writeBox answers with one box, as it is now.
-func (s *Server) writeBox(w http.ResponseWriter, r *http.Request, b store.Box, status int) {
-	// Read the row again: the operation may have changed it.
-	b, err := s.store.BoxByName(b.Name)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	apps, err := s.store.ListApps(b.OwnerID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	running, err := s.vm.Running(r.Context())
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, status, s.toAPIBox(b, running, apps))
 }

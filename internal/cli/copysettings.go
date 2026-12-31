@@ -1,8 +1,8 @@
 package cli
 
 // Copying your coding agents' settings and skills, and your git name and
-// email, into a box: the copy-settings command, the copy "pouch new"
-// makes, and the config command, which chooses what is copied.
+// email, into a box: the copy-settings command, and the copy "pouch
+// new" makes. "pouch config" (config.go) chooses what is copied.
 
 import (
 	"archive/tar"
@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 )
 
@@ -115,62 +114,6 @@ func copySettingsCommand() *cobra.Command {
 				fmt.Println("  your git name and email, if the box had none")
 			}
 			done("Copied these settings into %s", args[0])
-			return nil
-		},
-	}
-}
-
-// configCommand is "pouch config". The answers are kept in config.json.
-func configCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "config",
-		Short: "Choose which of your settings are copied into boxes",
-		Long: "Asks which settings pouch copy-settings copies (your git name and email,\n" +
-			"and those of each coding agent), and whether pouch new copies them into\n" +
-			"every new box.",
-		Args:    argCount(0, 0),
-		GroupID: "boxes",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			names := settingNames()
-			if !interactive() {
-				return fmt.Errorf("this asks questions, so it needs a terminal. The answers are kept in %s: "+
-					"skip_settings, a list of any of %q, and skip_settings_in_new_boxes, true or false", configPath(), names)
-			}
-			cfg, err := readConfig()
-			if err != nil {
-				return err
-			}
-			var options []huh.Option[string]
-			for _, name := range names {
-				options = append(options, huh.NewOption(name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
-			}
-			var chosen []string
-			intoNew := !cfg.SkipSettingsInNewBoxes
-			err = huh.NewForm(huh.NewGroup(
-				huh.NewMultiSelect[string]().Title("What should be copied into boxes?").
-					Description("Space ticks and unticks, Enter goes on.").
-					Options(options...).Value(&chosen).
-					Height(len(options)+2), // the title and description count too
-				huh.NewConfirm().Title("Copy it into every new box?").
-					Description("Either way, pouch copy-settings <box> copies it when you ask.").
-					Affirmative("Yes").Negative("No").Value(&intoNew),
-			)).Run()
-			if err != nil {
-				return err
-			}
-			// Read again: pouch login or pouch use in another terminal
-			// may have changed the file while the questions were open.
-			if cfg, err = readConfig(); err != nil {
-				return err
-			}
-			cfg.SkipSettingsInNewBoxes = !intoNew
-			cfg.SkipSettings = slices.DeleteFunc(names, func(name string) bool {
-				return slices.Contains(chosen, name)
-			})
-			if err := saveConfig(cfg); err != nil {
-				return err
-			}
-			done("Saved your choices")
 			return nil
 		},
 	}

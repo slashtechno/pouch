@@ -22,7 +22,7 @@ func (s *Server) spec(b store.Box) vm.Spec {
 	return vm.Spec{
 		Name:     b.Name,
 		CPUs:     s.cfg.BoxCPUs,
-		MemoryMB: s.cfg.BoxMemoryMB,
+		MemoryGB: s.cfg.BoxMemoryGB,
 		DiskGB:   s.cfg.BoxDiskGB,
 	}
 }
@@ -115,10 +115,11 @@ func (s *Server) setUp(ctx context.Context, b store.Box) error {
 	if hostKey == "" {
 		return errors.New("the box did not report its SSH host key")
 	}
-	if err := s.store.SetBoxHostKey(b.ID, hostKey); err != nil {
+	if err := s.syncKeys(ctx, b); err != nil {
 		return err
 	}
-	return s.syncKeys(ctx, b)
+	// Last, because a box with a host key on record counts as set up.
+	return s.store.SetBoxHostKey(b.ID, hostKey)
 }
 
 // waitReady returns once the box's SSH server is up and its identity
@@ -156,12 +157,8 @@ func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
-	ready, err := s.vm.HasImage(ctx, s.imageTag)
-	if err != nil {
+	if err := s.buildImage(ctx); err != nil {
 		return store.Box{}, err
-	}
-	if !ready {
-		return store.Box{}, refuse(http.StatusServiceUnavailable, "the image new boxes start from is not built yet; pouch new builds it")
 	}
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
 		return s.vm.Create(ctx, spec, s.imageTag)
@@ -292,7 +289,7 @@ func (s *Server) startBox(ctx context.Context, b store.Box) error {
 		return err
 	}
 	if b.HostKey == "" {
-		return s.setUp(ctx, b)
+		return s.setUp(ctx, b) // pouch was cut off while making this box
 	}
 	if err := s.waitReady(ctx, b.Name); err != nil {
 		return err
@@ -367,9 +364,6 @@ func (s *Server) setRunning(ctx context.Context, b store.Box, action string) err
 	if want && !isRunning {
 		return s.startBox(ctx, b)
 	}
-	if want && b.HostKey == "" {
-		return s.setUp(ctx, b) // pouch was cut off while setting it up
-	}
 	return nil
 }
 
@@ -398,9 +392,6 @@ func (s *Server) wake(ctx context.Context, b store.Box) (started bool, err error
 		return false, err
 	}
 	if running[b.Name] {
-		if b.HostKey == "" {
-			return true, s.setUp(ctx, b) // as in setRunning
-		}
 		return false, nil
 	}
 	s.dropSSHClient(b.ID)

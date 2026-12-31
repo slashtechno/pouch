@@ -33,7 +33,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	s, err := New(Config{
 		DataDir: t.TempDir(), URL: "http://pouch.test", AppDomain: "pouch.test",
-		VM: "fake", BoxCPUs: 1, BoxMemoryMB: 1024, BoxDiskGB: 8, MaxBoxes: 2,
+		VM: "fake", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestBoxesBelongToTheirOwner(t *testing.T) {
 	if err := bob.DeleteBox(ctx, "shop"); err == nil {
 		t.Error("bob can delete alice's box")
 	}
-	if _, err := bob.BoxAction(ctx, "shop", "stop"); err == nil {
+	if err := bob.BoxAction(ctx, "shop", "stop"); err == nil {
 		t.Error("bob can stop alice's box")
 	}
 	if boxes, _ := bob.Boxes(ctx); len(boxes) != 0 {
@@ -352,7 +352,7 @@ func TestStoppedBoxes(t *testing.T) {
 	if _, err := alice.Expose(ctx, host, api.ExposeRequest{Box: "shop", Port: 3000, Visibility: api.Public}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.BoxAction(ctx, "shop", api.Stop); err != nil {
+	if err := alice.BoxAction(ctx, "shop", api.Stop); err != nil {
 		t.Fatal(err)
 	}
 	status := func() string {
@@ -468,9 +468,6 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 	ctx := context.Background()
 
 	owner := &client.Client{Server: address, Token: token}
-	if err := owner.BuildImage(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := owner.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("the command could not make a box on its own computer: %v", err)
 	}
@@ -503,17 +500,11 @@ func TestFailedImageBuildIsTriedAgain(t *testing.T) {
 	_, c := ts.signIn("ada", api.Member)
 	ctx := context.Background()
 
-	if err := c.BuildImage(ctx); err == nil || !strings.Contains(err.Error(), "network") {
+	if err := c.NewBox(ctx, "shop"); err == nil || !strings.Contains(err.Error(), "network") {
 		t.Fatalf("a failed build said %v, want the reason", err)
 	}
-	if err := c.NewBox(ctx, "shop"); err == nil {
-		t.Fatal("a box was made without an image")
-	}
-	if err := c.BuildImage(ctx); err != nil {
-		t.Fatalf("asking again: %v", err)
-	}
 	if err := c.NewBox(ctx, "shop"); err != nil {
-		t.Fatalf("new box once the image is built: %v", err)
+		t.Fatalf("asking again: %v", err)
 	}
 }
 

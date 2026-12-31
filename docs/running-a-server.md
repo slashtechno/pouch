@@ -11,13 +11,9 @@ You need a Linux machine with `/dev/kvm` and Docker, and a hostname, say
 at the machine. Ports 80 and 443 have to be reachable from the internet,
 for the HTTPS certificates.
 
-Boxes are virtual machines, and `/dev/kvm` is what lets a computer run
-them. Most PCs and mini PCs have it, and so does a Raspberry Pi 5. A
-rented server (VPS) is itself a virtual machine and often does not:
-Hetzner Cloud and Oracle's free ARM servers, for example, do not offer it.
-A Raspberry Pi Zero 2 W cannot run boxes either. Before you pay for a
-server, ask whether it has "nested virtualization". On a machine you
-already have, `ls /dev/kvm` tells you.
+`/dev/kvm` is what lets a computer run virtual machines, which is what boxes
+are. Most PCs have it. Many rented servers (VPSs) do not, so ask for "nested
+virtualization" before you pay for one. `ls /dev/kvm` tells you.
 
 On that machine:
 
@@ -76,7 +72,7 @@ The proxy has to pass WebSockets through and keep the `Host` header.
 Cloudflare's free certificate covers `*.example.dev` but not
 `*.pouch.example.dev`. Adding `POUCH_APP_DOMAIN=example.dev` to `.env` puts
 apps at `shop.example.dev` instead. Then either point `*.example.dev` at
-pouch, which lets a box take any name there that nothing else uses, or add
+pouch, so that a box named `blog` could appear at `blog.example.dev`, or add
 a hostname for each app as you expose it. Pouch needs no setting per app:
 it goes by the hostname of each request.
 
@@ -145,26 +141,17 @@ POUCH_OIDC_CLIENT_SECRET=...
 POUCH_ADMIN=your-username-there
 ```
 
-The issuer is the address that has `/.well-known/openid-configuration`
-under it. Copy it exactly, including a slash at the end if the provider
-shows one, and put a value containing `$` or `#` in single quotes.
+Copy the issuer exactly as the provider shows it, including any slash at the
+end, and put a value containing `$` or `#` in single quotes.
 
-The sign-in page then has one button, and passwords and invite links are
-switched off. You still decide who gets in: `pouch user add alice` lets the
-provider's `alice` use this server.
+Passwords and invite links are then switched off. You still decide who gets
+in: `pouch user add alice` lets the provider's `alice` use this server, and
+she gets the boxes of any `alice` who was already there.
 
-People are matched by their username at the provider and nothing else, so
-it must be one they cannot change themselves (check this in Authentik and
-Keycloak), and it has to fit pouch's rule for names exactly: `jane.doe`,
-`Jane` or an email address will not work. Removing someone at the provider
-stops new sign-ins, but the computers and browsers they already signed in keep
-working until you run `pouch user reset` or `pouch user rm`.
-
-On a server that already has users, they carry over by name: the provider's
-`alice` becomes pouch's `alice`, boxes and all. So give yourself the same
-username at the provider as you have in pouch (`POUCH_ADMIN=admin` if you
-never changed it), and check `pouch user ls` for names that should not
-carry over.
+People are matched by username alone, so it must be one they cannot change
+themselves, and it has to fit pouch's rule for names: `jane.doe`, `Jane` or an
+email address will not work. Removing someone at the provider stops only new
+sign-ins; run `pouch user rm` or `pouch user reset` as well.
 
 ## Settings, upgrades and backups
 
@@ -176,18 +163,16 @@ The ones you are most likely to want are `POUCH_BOX_CPUS`,
 memory apply to every box the next time it starts, which `docker compose
 up -d` sees to. Disk applies to boxes made afterwards.
 
-Memory and disk are ceilings, but count on a busy box reaching its memory
-ceiling: Linux in the box keeps files it has read in memory, and the
-server may not get that memory back until the box stops. So choose a
-ceiling that, times the boxes running at once, leaves room for everything
-else on the machine. On one with 4 GB that also does other work,
-`POUCH_BOX_MEMORY_GB=1` is a good start; fractions such as `0.5` work too.
+Memory and disk are ceilings. A busy box does reach its memory ceiling, and
+may keep that memory until it stops, so leave room for everything else on
+the machine.
 
 To upgrade, `git pull` and `docker compose up -d --build`. For every box
 this is a restart: apps and commands kept with `box keep` come back by
 themselves within a minute or so, and anything else that was running in a
 terminal there is gone. If the upgrade changed what goes into a box, the
-next `pouch new` takes a few minutes, as the first one did.
+next `pouch new` takes a few minutes, as the first one did. Everyone who uses
+the server should then upgrade the pouch on their own computer too.
 
 Everything worth keeping is in the `pouch_pouch-data` volume: the
 database, the server's key to every box, and the boxes' disks. Keep a copy
@@ -203,9 +188,7 @@ docker compose start
 
 `pouch backup` saves a single box without stopping the server.
 
-On a Raspberry Pi, `pouch cp` takes minutes rather than seconds, because
-its usual filesystem (ext4) copies the whole disk.
-
-Without Docker, the server is `pouch server run` with the same settings in
-its environment, plus `POUCH_ADDR` for the address to listen on. That is
-also how to run one on an Apple Silicon Mac.
+Without Docker, as on an Apple Silicon Mac, install microsandbox as in the
+[README](../README.md#start) and run `pouch server run` with the same settings
+in its environment, plus `POUCH_ADDR` for the address to listen on. HTTPS is
+then up to you.

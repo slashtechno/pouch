@@ -3,7 +3,11 @@
 ## Who is trusted
 
 Code in a box is not trusted. A box is a virtual machine with its own
-kernel, and cannot read your computer's files or another box's.
+kernel, and cannot read your computer's files or another box's. It can
+reach the internet, but not your computer, other machines on your network
+or other boxes. A server's public address is part of the internet, though:
+what listens there, boxes can reach like anyone else, even past a firewall
+your provider puts in front.
 
 The server is trusted. It holds a key to every box, tells your computer
 which host key to expect from a box, and can read anything that passes
@@ -35,44 +39,19 @@ opposite: apps become neighbours of everything else you run there.
 
 ## How signing in works
 
-Every secret below is a long random string, and the server stores only its
-SHA-256 hash. A copy of the database alone lets nobody in. (A copy of the
-whole data folder is another matter: it holds the server's key to every
-box.)
+Passwords, sign-ins and invite links are stored only as hashes, so a copy of
+the database alone lets nobody in. (The whole data folder is another matter:
+it holds the server's key to every box.)
 
-**In a browser.** Your password is checked against a bcrypt hash, or your
-identity provider vouches for you. The server then sets a session cookie
-on its own hostname, good for 30 days. After five wrong passwords in a row
-for a name, that name is refused for a minute. Invite links work once, for
-24 hours, and a new one cancels the old. With an identity provider set,
-the password and invite pages do not exist.
+`pouch login` shows a short code, which you approve in a browser where you
+are signed in. Approve a code only if you just ran `pouch login` yourself.
+That computer stays signed in until you run `pouch logout` there or press
+"Sign out" beside it on the server's page. Either also closes the
+connections it has open into boxes.
 
-**On a computer, with `pouch login`.** The CLI asks the server to start a
-login and gets back a short code to show you and a long secret that it
-keeps to itself. You approve the code in a browser where you are signed
-in. The CLI, which has been asking with its long secret, is then given a
-token, once. It saves the token in `~/.config/pouch/config.json`, readable
-only by you, and sends it with every later command. The short code is
-useless to anyone without the long secret. Approve a code only if you just
-ran `pouch login` yourself.
-
-A token does not expire. `pouch logout` revokes it, and so does "Sign out"
-beside that computer on the server's page. Either one also closes the SSH
-connections you have open into boxes.
-
-**Into a box, with SSH.** The CLI makes an SSH key of its own and gives the
-server the public half, which the server puts into your boxes. The key
-belongs to that computer's token and is removed with it. No SSH port is
-open to the internet: the connection travels inside an ordinary HTTPS
-connection to the server, where your token decides whether you may reach
-that box. The box's host key comes from the server too, which is why SSH
-never asks whether you trust it.
-
-**Into a private app.** The app's address sends your browser to the server,
-which checks your session and whether you may see that app, and sends you
-back with a code that works once, for a minute, for that address only. The
-address swaps it for a cookie of its own. Signing out of the server ends
-these too.
+No SSH port is open to the internet. A connection into a box travels inside
+an ordinary HTTPS connection to the server, which checks who you are and
+whether you may reach that box.
 
 ## Backups, copies and your own keys
 
@@ -94,10 +73,9 @@ contents you trust, or with an agent that asks you before each use.
 
 ## Post-quantum
 
-Boxes accept only post-quantum key exchange for SSH
-(`mlkem768x25519-sha256`, or `sntrup761x25519-sha512` for older clients),
-so a recorded session cannot be decrypted later by a quantum computer.
-Your `ssh` needs OpenSSH 9.0 or newer for that.
+Boxes accept only post-quantum key exchange for SSH, so a recorded session
+cannot be decrypted later by a quantum computer. Your `ssh` has to be OpenSSH
+9.0 or newer.
 
 Keys that sign (host keys and login keys) are still Ed25519, because
 OpenSSH has no post-quantum key type yet. AGENTS.md says where to change

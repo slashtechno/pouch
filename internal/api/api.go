@@ -104,7 +104,7 @@ type Status struct {
 }
 
 // Image says whether the image that new boxes start from has been built.
-// GET /api/image/build builds it.
+// If not, making a box builds it first.
 type Image struct {
 	Ready bool `json:"ready"`
 }

@@ -1,8 +1,8 @@
 package server
 
 // The server's settings, which are read from environment variables.
-// "pouch server run --help" (internal/cli/server.go) describes them and
-// repeats the defaults, so change both together.
+// SettingsHelp, below, describes them and repeats the defaults, so change
+// both together. The sizes of boxes are also in internal/cli/config.go.
 
 import (
 	"errors"
@@ -38,7 +38,7 @@ type Config struct {
 	OIDCClientSecret string // POUCH_OIDC_CLIENT_SECRET
 
 	BoxCPUs     int // POUCH_BOX_CPUS
-	BoxMemoryMB int // POUCH_BOX_MEMORY_GB, in MB
+	BoxMemoryGB int // POUCH_BOX_MEMORY_GB
 	BoxDiskGB   int // POUCH_BOX_DISK_GB: only the part in use takes up space
 	MaxBoxes    int // POUCH_MAX_BOXES: per member; admins are not limited
 
@@ -60,8 +60,7 @@ const SettingsHelp = "Settings are environment variables. An empty one counts as
 	"  POUCH_ADMIN               username of the admin (default admin)\n" +
 	"  POUCH_MAX_BOXES           boxes per member (default 5)\n" +
 	"  POUCH_BOX_CPUS            CPUs per box (default 2)\n" +
-	"  POUCH_BOX_MEMORY_GB       most memory a box may use, such as 0.5 or 4\n" +
-	"                            (default 2)\n" +
+	"  POUCH_BOX_MEMORY_GB       most memory a box may use (default 2)\n" +
 	"  POUCH_BOX_DISK_GB         most disk a box may use (default 20)\n" +
 	"  POUCH_OIDC_ISSUER         with POUCH_OIDC_CLIENT_ID and POUCH_OIDC_CLIENT_SECRET:\n" +
 	"                            sign people in through an OpenID Connect provider\n" +
@@ -136,8 +135,9 @@ func env(name, fallback string) string {
 	return fallback
 }
 
-// minBoxMemoryGB is about the least a box starts and stays up with.
-const minBoxMemoryGB = 0.25
+// CheckBoxSettings says what is wrong with the settings about how big boxes
+// are, if anything is.
+func CheckBoxSettings() error { return boxSettingsFromEnv(&Config{}) }
 
 // boxSettingsFromEnv reads how big boxes are. These settings apply to a
 // server and to boxes on your own computer alike.
@@ -146,7 +146,7 @@ func boxSettingsFromEnv(c *Config) error {
 	if c.BoxCPUs, err = envInt("POUCH_BOX_CPUS", 2); err != nil {
 		return err
 	}
-	if c.BoxMemoryMB, err = envMemory("POUCH_BOX_MEMORY_GB", 2); err != nil {
+	if c.BoxMemoryGB, err = envInt("POUCH_BOX_MEMORY_GB", 2); err != nil {
 		return err
 	}
 	if c.BoxDiskGB, err = envInt("POUCH_BOX_DISK_GB", 20); err != nil {
@@ -168,19 +168,4 @@ func envInt(name string, fallback int) (int, error) {
 		return 0, fmt.Errorf("%s must be a whole number above zero, got %q", name, value)
 	}
 	return n, nil
-}
-
-// envMemory reads an amount of memory given in GB, such as 0.5, and
-// returns it in MB.
-func envMemory(name string, fallbackGB float64) (int, error) {
-	gb := fallbackGB
-	if value := os.Getenv(name); value != "" {
-		var err error
-		gb, err = strconv.ParseFloat(value, 64)
-		// The upper limit catches an amount written in MB by mistake.
-		if err != nil || !(gb >= minBoxMemoryGB && gb <= 1024) {
-			return 0, fmt.Errorf("%s is in GB and must be a number from %g to 1024, such as 0.5 or 4, got %q", name, minBoxMemoryGB, value)
-		}
-	}
-	return int(gb * 1024), nil
 }

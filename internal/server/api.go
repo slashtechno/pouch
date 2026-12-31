@@ -38,7 +38,6 @@ func (s *Server) registerAPI() {
 
 	s.mux.HandleFunc("GET /api/boxes", s.signedIn(s.handleListBoxes))
 	s.mux.HandleFunc("GET /api/image", s.signedIn(s.handleImage))
-	s.mux.HandleFunc("GET /api/image/build", s.signedIn(s.handleBuildImage))
 	s.mux.HandleFunc("GET /api/boxes/{name}", s.signedIn(s.handleGetBox))
 	s.mux.HandleFunc("DELETE /api/boxes/{name}", s.signedIn(s.handleDeleteBox))
 	s.mux.HandleFunc("POST /api/boxes/{name}/{action}", s.signedIn(s.handleSetRunning))
@@ -191,7 +190,7 @@ func toAPIUser(u store.User) api.User {
 // ---- signing in, and the person calling ----
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.status())
+	writeJSON(w, http.StatusOK, api.Status{Version: Version})
 }
 
 func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {

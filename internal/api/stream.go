@@ -1,7 +1,6 @@
 package api
 
-// How making a box, backup, restore, copy and building the box image
-// travel.
+// How making a box, backup, restore and copy travel.
 //
 // They can take minutes and backups are large, and a proxy in front of a
 // server (Cloudflare, for one) caps the size of an upload and gives up on

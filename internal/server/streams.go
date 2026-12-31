@@ -1,8 +1,7 @@
 package server
 
 // API operations that are WebSockets instead of JSON: the SSH tunnel, and
-// making, backing up, restoring and copying a box. (Building the box image
-// is one too; it is in image.go.)
+// making, backing up, restoring and copying a box.
 
 import (
 	"context"

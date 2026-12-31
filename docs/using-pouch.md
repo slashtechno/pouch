@@ -23,10 +23,8 @@ pouch ssh shop
 pouch ssh shop docker ps
 ```
 
-A few letters of a box's name are enough: `pouch ssh sh`, or `pouch ssh
-psnl` for a box named personal. pouch says which box it took, and asks for
-more letters when it cannot tell. This works for your own boxes, in a
-terminal. Scripts, other people's boxes and `pouch rm` need the whole name.
+A few letters of a box's name are enough: `pouch ssh sh`. pouch says which
+box it took. Scripts, other people's boxes and `pouch rm` need the whole name.
 
 The prompt shows the box's name and the git branch, and `z` jumps to a
 folder you have been in before. For plain bash, delete their two lines at
@@ -42,8 +40,6 @@ scp notes.txt shop.pouch:
 
 In VS Code, install the Remote - SSH extension and connect to the host
 `shop.pouch`. Other editors that open folders over SSH work the same way.
-If you use a server as well, `shop.pouch` is the `shop` in whichever place
-`pouch use` last chose.
 
 ## Coding agents
 
@@ -154,25 +150,37 @@ pouch backup shop                              # writes shop-2026-01-31.pouchbox
 pouch restore shop-2026-01-31.pouchbox shop3
 ```
 
-The box stops for a moment while a copy or backup is taken. A backup holds
-everything in the box, including any sign-ins saved there, so keep it as
-safe as you would keep those.
+The box is stopped while a copy or backup is made and then started again, so
+finish what is running in it first. A backup holds everything in the box,
+including any sign-ins saved there, so keep it as safe as you would keep
+those.
+
+A backup also moves a box to a server you are signed in to:
+`pouch restore --on pouch.example.dev shop-2026-01-31.pouchbox shop`. Both
+need the same kind of processor: a box from an Apple Silicon Mac will not
+run on an Intel or AMD server.
 
 ## Changing, upgrading and removing pouch
 
-What goes into a box is `image/setup.sh` and the files beside it. Change
-them, run `go install ./cmd/pouch` again, and the next `pouch new` builds
-boxes the new way. Upgrading pouch is the same: get the new source and
-run `go install ./cmd/pouch`. Boxes you already have are left as they are.
+To upgrade pouch, run the `go install` line from the
+[README](../README.md#start) again. Boxes you already have are left as they
+are.
 
-That download happens once, so a new box has the tools as they were on
-that day. Inside a box, `sudo apt update && sudo apt upgrade` and
-`mise upgrade` bring them up to date.
+What goes into a box is `image/setup.sh` and the files beside it. To change
+them, `git clone https://github.com/slashtechno/pouch`, edit them there, and
+run `go install ./cmd/pouch` in that folder. The next `pouch new` builds boxes
+the new way. From then on, upgrade with `git pull` and the same command.
+
+The tools in a new box are as old as your first box, or as your last pouch
+upgrade that changed them. Inside a box, `sudo apt update && sudo apt upgrade`
+and `mise upgrade` bring them up to date.
 
 Boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
-20 GB of disk. Set `POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` or
-`POUCH_BOX_DISK_GB` in your shell's startup file to change that. CPUs and
-memory apply to a box each time it starts, disk only to new boxes.
+20 GB of disk. `pouch config` changes that. CPUs and memory apply to a box
+each time it starts, disk only to new boxes. If your shell sets
+`POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` or `POUCH_BOX_DISK_GB`, those win.
 
-To remove pouch from your computer, delete your boxes with `pouch rm`,
-then the folders `pouch status` lists, and the `pouch` program itself.
+To remove pouch from your computer, delete your boxes with `pouch rm`, then
+the folders `~/.config/pouch`, `~/.local/share/pouch` and
+`~/.local/state/pouch`, the line you may have added to `~/.ssh/config`, and the
+`pouch` program itself.

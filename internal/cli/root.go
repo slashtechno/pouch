@@ -46,14 +46,21 @@ func Execute() int {
 	startHelpWithSummary(root)
 
 	// Ctrl-C cancels whatever request is in flight, and stops the server
-	// cleanly when running "pouch server run".
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// cleanly when running "pouch server run". So does closing the terminal
+	// window (SIGHUP), unless nohup said to ignore that.
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 
 	err := fang.Execute(ctx, root, fang.WithVersion(server.Version), fang.WithErrorHandler(printError))
 	// Without a server, the command ran the server's code itself. Let it
 	// finish tidying up, for example after Ctrl-C half-way through. From
 	// here a second Ctrl-C quits at once, for when the tidying up is slow.
+	// A closing terminal sends its signal twice, so that one is ignored now.
+	signal.Ignore(syscall.SIGHUP)
 	stop()
 	stopLocal()
 	if err != nil {

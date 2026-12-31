@@ -142,10 +142,6 @@ func (s *Server) dialBox(ctx context.Context, b store.Box, port int) (net.Conn, 
 		// now, in which case a second try opens a new one.
 		return s.dialBoxOnce(ctx, b, port)
 	}
-	// Starting it may have given it the host key it did not have yet.
-	if b, err = s.store.BoxByName(b.Name); err != nil {
-		return nil, err
-	}
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		conn, err := s.dialBoxOnce(ctx, b, port)

@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,10 +39,17 @@ func boxCommands() []*cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := prepareImage(cmd.Context(), c); err != nil {
+			// The server first builds the image that boxes start from, if it is
+			// not there or an upgrade changed what goes into one.
+			image, err := c.Image(cmd.Context())
+			if err != nil {
 				return err
 			}
-			err = working(cmd.Context(), "Creating "+name+"…", func(ctx context.Context) error {
+			title := "Creating " + name + "…"
+			if !image.Ready {
+				title = "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
+			}
+			err = working(cmd.Context(), title, func(ctx context.Context) error {
 				return c.NewBox(ctx, name)
 			})
 			if err != nil {
@@ -179,8 +185,7 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			err = working(cmd.Context(), "Copying "+source+" to "+name+"…", func(ctx context.Context) error {
-				err := c.CopyBox(ctx, source, name)
-				return err
+				return c.CopyBox(ctx, source, name)
 			})
 			if err != nil {
 				return err
@@ -290,8 +295,7 @@ func runningCommand(action, doing, result string) *cobra.Command {
 			}
 			name := args[0]
 			err = working(cmd.Context(), doing+" "+name+"…", func(ctx context.Context) error {
-				_, err := c.BoxAction(ctx, name, action)
-				return err
+				return c.BoxAction(ctx, name, action)
 			})
 			if err != nil {
 				return err
@@ -383,31 +387,6 @@ func downloadBackup(ctx context.Context, c *client.Client, box, path string) (si
 		return 0, err
 	}
 	return size, os.Rename(partial, path)
-}
-
-// prepareImage makes sure the image that new boxes start from is there.
-// It is built for the first box, and again for the first box after an
-// upgrade changed what goes into one.
-func prepareImage(ctx context.Context, c *client.Client) error {
-	image, err := c.Image(ctx)
-	if err != nil || image.Ready {
-		return err
-	}
-	title := "Downloading and installing what goes into a box. This happens once and takes a few minutes…"
-	err = working(ctx, title, func(ctx context.Context) error {
-		return c.BuildImage(ctx)
-	})
-	if err == nil || ctx.Err() != nil {
-		return err
-	}
-	if errors.Is(err, client.ErrLost) {
-		return fmt.Errorf("%w\n\nThe server may still be building the box image. Running this command again waits for it.", err)
-	}
-	output := "the server's log"
-	if localClient != nil {
-		output = localLogPath()
-	}
-	return fmt.Errorf("the box image could not be built: %w\n\nThe build's output is in %s. Running this command again tries again.", err, output)
 }
 
 func megabytes(bytes int64) string {

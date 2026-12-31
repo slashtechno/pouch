@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"errors"
 	"io/fs"
 	"time"
 
@@ -64,9 +63,6 @@ type CLILogin struct {
 	Approved bool
 }
 
-// ErrNotFound is returned when a single row was asked for and none matched.
-var ErrNotFound = errors.New("not found")
-
 // Open opens the database file, creating it and applying any new
 // migrations first.
 func Open(path string) (*Store, error) {
@@ -99,14 +95,6 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-// oneOrNotFound turns sql.ErrNoRows into ErrNotFound.
-func oneOrNotFound(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
-}
-
 // ---- users ----
 
 const selectUser = `SELECT u.id, u.name, u.role, u.password_hash, u.created_at FROM users u`
@@ -134,7 +122,7 @@ func (s *Store) CreateUser(name, role string) (User, error) {
 
 func (s *Store) UserByName(name string) (User, error) {
 	u, err := scanUser(s.db.QueryRow(selectUser+` WHERE u.name = ?`, name))
-	return u, oneOrNotFound(err)
+	return u, err
 }
 
 func (s *Store) ListUsers() ([]User, error) {
@@ -216,7 +204,7 @@ func (s *Store) UserForCredential(kind, hash, hostname string) (User, error) {
 		WHERE c.kind = ? AND c.hash = ? AND c.hostname = ?
 		  AND (c.expires_at = 0 OR c.expires_at > ?)`,
 		kind, hash, hostname, now()))
-	return u, oneOrNotFound(err)
+	return u, err
 }
 
 // DeleteCredentialsOf removes all of one user's credentials of one kind.
@@ -302,7 +290,7 @@ func scanCLILogin(row scanner) (CLILogin, error) {
 	var l CLILogin
 	err := row.Scan(&l.Code, &l.Label, &l.UserID)
 	l.Approved = l.UserID != 0
-	return l, oneOrNotFound(err)
+	return l, err
 }
 
 // CLILoginByCode finds a waiting login by the code its person was shown.
@@ -352,7 +340,7 @@ func (s *Store) AddSSHKey(userID, tokenID int64, publicKey string) (added bool, 
 func (s *Store) TokenID(hash string) (int64, error) {
 	var id int64
 	err := s.db.QueryRow(`SELECT id FROM credentials WHERE kind = 'token' AND hash = ?`, hash).Scan(&id)
-	return id, oneOrNotFound(err)
+	return id, err
 }
 
 // SSHKeysForBoxesOf lists the keys that may log in to a user's boxes:
@@ -400,7 +388,7 @@ func (s *Store) CreateBox(name string, userID int64) (Box, error) {
 
 func (s *Store) BoxByName(name string) (Box, error) {
 	b, err := scanBox(s.db.QueryRow(selectBox+` WHERE b.name = ?`, name))
-	return b, oneOrNotFound(err)
+	return b, err
 }
 
 // ListBoxes returns one user's boxes, or everyone's when userID is 0.
@@ -460,7 +448,7 @@ func (s *Store) PutApp(hostname string, boxID int64, port int, visibility string
 
 func (s *Store) AppByHostname(hostname string) (App, error) {
 	a, err := scanApp(s.db.QueryRow(selectApp+` WHERE a.hostname = ?`, hostname))
-	return a, oneOrNotFound(err)
+	return a, err
 }
 
 // ListApps returns the apps on one user's boxes, or all apps when userID

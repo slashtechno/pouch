@@ -17,10 +17,8 @@ import (
 // minutes, so it happens when somebody first asks for a box, not every
 // time the server starts or is upgraded.
 //
-// "pouch new" waits on the build the way "pouch backup" waits on a backup
-// (see streams.go). Unlike a backup, a build on a server does not stop when
-// the command that asked for it goes away: it carries on to the end, and
-// the next "pouch new" finds the image there.
+// A build on a server does not stop when the "pouch new" that needed it goes
+// away: it carries on to the end, and the next one finds the image there.
 
 func (s *Server) handleImage(w http.ResponseWriter, r *http.Request, u store.User) {
 	ready, err := s.vm.HasImage(r.Context(), s.imageTag)
@@ -29,15 +27,6 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request, u store.Use
 		return
 	}
 	writeJSON(w, http.StatusOK, api.Image{Ready: ready})
-}
-
-func (s *Server) handleBuildImage(w http.ResponseWriter, r *http.Request, u store.User) {
-	ws, done := s.openStream(w, r)
-	if ws == nil {
-		return
-	}
-	defer done()
-	sendResult(ws, s.buildImage(keepAwake(r.Context(), ws)))
 }
 
 // errStopping is what people waiting for a build hear when the server stops.
@@ -52,7 +41,8 @@ func (s *Server) buildImage(waiting context.Context) error {
 	// that stops ends the wait too.
 	waiting, stopWaiting := context.WithCancel(waiting)
 	defer stopWaiting()
-	defer context.AfterFunc(s.buildCtx, stopWaiting)()
+	stopWatching := context.AfterFunc(s.buildCtx, stopWaiting)
+	defer stopWatching()
 	unlock, err := s.lock(waiting, builderLock)
 	if err != nil {
 		if s.buildCtx.Err() != nil {
@@ -72,7 +62,7 @@ func (s *Server) buildImage(waiting context.Context) error {
 		if ctx.Err() != nil {
 			return errStopping
 		}
-		return err
+		return fmt.Errorf("the box image could not be built: %w\n\nThe build's output is in the server's log. For boxes on your own computer, pouch status says where that is. Running this command again tries again.", err)
 	}
 	log.Printf("box image ready after %s", time.Since(started).Round(time.Second))
 	return nil
