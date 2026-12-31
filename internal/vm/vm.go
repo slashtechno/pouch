@@ -34,7 +34,10 @@ type VM interface {
 	// Import makes and starts a box from an archive written by Export.
 	Import(ctx context.Context, path string, spec Spec) error
 
-	Start(ctx context.Context, name string) error
+	// Start starts a stopped box with the CPUs and memory in spec, which
+	// may differ from what it had before. The size of its disk stays as it
+	// is.
+	Start(ctx context.Context, spec Spec) error
 	// SSHPort is the port on this machine, reachable only from this
 	// machine, that leads to the box's SSH server. A free one is picked
 	// when the box is made, and another when the box starts if some other

@@ -169,9 +169,10 @@ That download happens once, so a new box has the tools as they were on
 that day. Inside a box, `sudo apt update && sudo apt upgrade` and
 `mise upgrade` bring them up to date.
 
-New boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
+Boxes on your own computer get 2 CPUs, up to 2 GB of memory and up to
 20 GB of disk. Set `POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` or
-`POUCH_BOX_DISK_GB` in your shell to change that.
+`POUCH_BOX_DISK_GB` in your shell's startup file to change that. CPUs and
+memory apply to a box each time it starts, disk only to new boxes.
 
 To remove pouch from your computer, delete your boxes with `pouch rm`,
 then the folders `pouch status` lists, and the `pouch` program itself.

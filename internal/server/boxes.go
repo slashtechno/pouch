@@ -22,7 +22,7 @@ func (s *Server) spec(b store.Box) vm.Spec {
 	return vm.Spec{
 		Name:     b.Name,
 		CPUs:     s.cfg.BoxCPUs,
-		MemoryMB: s.cfg.BoxMemoryGB * 1024,
+		MemoryMB: s.cfg.BoxMemoryMB,
 		DiskGB:   s.cfg.BoxDiskGB,
 	}
 }
@@ -271,7 +271,7 @@ func (s *Server) startBox(ctx context.Context, b store.Box) error {
 	if s.stopping.Load() {
 		return refuse(http.StatusServiceUnavailable, "the server is shutting down")
 	}
-	if err := s.vm.Start(ctx, b.Name); err != nil {
+	if err := s.vm.Start(ctx, s.spec(b)); err != nil {
 		return err
 	}
 	if err := s.waitReady(ctx, b.Name); err != nil {

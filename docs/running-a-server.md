@@ -6,10 +6,18 @@ sharing one machine with a few other people.
 
 ## Setting up
 
-You need a Linux machine with `/dev/kvm` and Docker (a Raspberry Pi 5
-works), and a hostname, say `pouch.example.dev`, with DNS pointing both it
-and `*.pouch.example.dev` at the machine. Ports 80 and 443 have to be
-reachable from the internet, for the HTTPS certificates.
+You need a Linux machine with `/dev/kvm` and Docker, and a hostname, say
+`pouch.example.dev`, with DNS pointing both it and `*.pouch.example.dev`
+at the machine. Ports 80 and 443 have to be reachable from the internet,
+for the HTTPS certificates.
+
+Boxes are virtual machines, and `/dev/kvm` is what lets a computer run
+them. Most PCs and mini PCs have it, and so does a Raspberry Pi 5. A
+rented server (VPS) is itself a virtual machine and often does not:
+Hetzner Cloud and Oracle's free ARM servers, for example, do not offer it.
+A Raspberry Pi Zero 2 W cannot run boxes either. Before you pay for a
+server, ask whether it has "nested virtualization". On a machine you
+already have, `ls /dev/kvm` tells you.
 
 On that machine:
 
@@ -164,9 +172,16 @@ Settings are lines in `deploy/.env`; `docker compose up -d` applies a
 change. `docker compose exec pouch pouch server run --help` lists them;
 the container fixes `POUCH_ADDR` and `POUCH_DATA` itself.
 The ones you are most likely to want are `POUCH_BOX_CPUS`,
-`POUCH_BOX_MEMORY_GB` and `POUCH_BOX_DISK_GB`, each per box. Memory and
-disk are ceilings: a box takes only what it uses. They apply to boxes made
-afterwards.
+`POUCH_BOX_MEMORY_GB` and `POUCH_BOX_DISK_GB`, each per box. CPUs and
+memory apply to every box the next time it starts, which `docker compose
+up -d` sees to. Disk applies to boxes made afterwards.
+
+Memory and disk are ceilings, but count on a busy box reaching its memory
+ceiling: Linux in the box keeps files it has read in memory, and the
+server may not get that memory back until the box stops. So choose a
+ceiling that, times the boxes running at once, leaves room for everything
+else on the machine. On one with 4 GB that also does other work,
+`POUCH_BOX_MEMORY_GB=1` is a good start; fractions such as `0.5` work too.
 
 To upgrade, `git pull` and `docker compose up -d --build`. For every box
 this is a restart: apps and commands kept with `box keep` come back by

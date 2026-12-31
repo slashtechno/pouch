@@ -72,8 +72,8 @@ func (f *fakeVM) Import(ctx context.Context, path string, spec Spec) error {
 	return f.add(spec.Name)
 }
 
-func (f *fakeVM) Start(ctx context.Context, name string) error { return f.set(name, true) }
-func (f *fakeVM) Stop(ctx context.Context, name string) error  { return f.set(name, false) }
+func (f *fakeVM) Start(ctx context.Context, spec Spec) error  { return f.set(spec.Name, true) }
+func (f *fakeVM) Stop(ctx context.Context, name string) error { return f.set(name, false) }
 
 func (f *fakeVM) Remove(ctx context.Context, name string) error {
 	f.mu.Lock()

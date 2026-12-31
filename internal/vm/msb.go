@@ -258,27 +258,33 @@ func (m *msbVM) Import(ctx context.Context, path string, spec Spec) error {
 	return m.createFrom(ctx, group, "", spec)
 }
 
-func (m *msbVM) Start(ctx context.Context, name string) error {
-	// While the box was stopped, another program may have taken the port
-	// that led to it. The box would then refuse to start, so it moves to
-	// a free one first.
-	box, err := m.inspect(ctx, name)
+func (m *msbVM) Start(ctx context.Context, spec Spec) error {
+	box, err := m.inspect(ctx, spec.Name)
 	if err != nil {
 		return err
 	}
-	if box.Status != "running" && portIsTaken(box.sshPort()) {
-		port, err := freePort()
-		if err != nil {
-			return err
+	// microsandbox refuses these changes while a box runs.
+	if box.Status != "running" {
+		changes := []string{"modify", spec.Name,
+			"--cpus", fmt.Sprint(spec.CPUs),
+			"--memory", fmt.Sprintf("%dM", spec.MemoryMB)}
+		// While the box was stopped, another program may have taken the
+		// port that led to it. The box would then refuse to start, so it
+		// moves to a free one.
+		if portIsTaken(box.sshPort()) {
+			port, err := freePort()
+			if err != nil {
+				return err
+			}
+			changes = append(changes,
+				"--port-rm", fmt.Sprintf("127.0.0.1:%d", box.sshPort()),
+				"--port", sshPortMapping(port))
 		}
-		_, err = m.run(ctx, "modify", name,
-			"--port-rm", fmt.Sprintf("127.0.0.1:%d", box.sshPort()),
-			"--port", sshPortMapping(port))
-		if err != nil {
+		if _, err := m.run(ctx, changes...); err != nil {
 			return err
 		}
 	}
-	_, err = m.run(ctx, "start", name)
+	_, err = m.run(ctx, "start", spec.Name)
 	return err
 }
 

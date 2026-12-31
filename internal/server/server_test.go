@@ -33,7 +33,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	s, err := New(Config{
 		DataDir: t.TempDir(), URL: "http://pouch.test", AppDomain: "pouch.test",
-		VM: "fake", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
+		VM: "fake", BoxCPUs: 1, BoxMemoryMB: 1024, BoxDiskGB: 8, MaxBoxes: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
