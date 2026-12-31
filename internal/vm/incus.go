@@ -43,7 +43,14 @@ const (
 // out a server's secrets (169.254.169.254, and 168.63.129.16 on Azure).
 // 224.0.0.0/3 is for talking to a whole network at once. Boxes have no
 // IPv6, because a home network's IPv6 addresses do not look private.
+//
+// Nothing may connect to a box from outside, or a machine on this network
+// could open an app without passing the server's check of who may see it.
+// The server is let in another way: "ssh" in incusProfile.
 const incusRules = `
+ingress:
+- action: reject
+  state: enabled
 egress:
 - action: reject
   state: enabled

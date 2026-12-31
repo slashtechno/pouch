@@ -26,6 +26,10 @@ apt-get install -y -qq --no-install-recommends \
   ncurses-term kitty-terminfo \
   > /dev/null
 
+# Debian lets everyone use ping through a kernel setting that a container
+# may not change.
+setcap cap_net_raw+ep /usr/bin/ping
+
 # Debian files Ghostty's description under "ghostty", but Ghostty itself
 # says it is "xterm-ghostty".
 ln -s ../g/ghostty /usr/share/terminfo/x/xterm-ghostty
