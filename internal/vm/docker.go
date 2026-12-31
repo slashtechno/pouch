@@ -63,8 +63,12 @@ func NewPodmanInDocker(ctx context.Context) (VM, error) {
 		if _, err := runCommand(build, bytes.NewReader(pouch.Dockerfile), nil); err != nil {
 			return nil, cmp.Or(ctx.Err(), err)
 		}
-		docker(ctx, "stop", helperName) // the one of an older pouch, if any
-		docker(ctx, "rm", helperName)
+		// The one of an older pouch makes way. One that is not pouch's stays, and
+		// Docker then says that the name is taken.
+		if strings.HasPrefix(state, helperName+":") {
+			docker(ctx, "stop", helperName)
+			docker(ctx, "rm", helperName)
+		}
 		// The options are explained in deploy/compose.yaml, which has the same.
 		_, err := docker(ctx, "run", "--detach", "--name", helperName, "--init",
 			"--privileged", "--cgroupns=host", "--tmpfs=/run", "--volume=/dev:/dev",

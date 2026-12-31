@@ -142,6 +142,9 @@ Containers are the lighter choice and virtual machines the safer one. On a Mac,
 all containers share the memory of the one virtual machine that Docker itself runs
 in, and that is also the most they can use together.
 
+In Docker you see one container, `pouch-boxes`, with all your boxes inside it. It
+keeps them away from your other containers, and stopping it stops them all.
+
 For virtual machines on your own computer, install
 [microsandbox](https://microsandbox.dev) with
 `curl -fsSL https://install.microsandbox.dev | sh`, and choose them in
