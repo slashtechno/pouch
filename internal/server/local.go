@@ -14,6 +14,7 @@ package server
 // only token.
 
 import (
+	"cmp"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/slashtechno/pouch/internal/paths"
+	"github.com/slashtechno/pouch/internal/store"
 )
 
 // LocalDataDir is the folder that holds the boxes on this computer. It is
@@ -28,6 +30,16 @@ import (
 // mix them.
 func LocalDataDir() string {
 	return filepath.Join(paths.Data(), "boxes")
+}
+
+// LocalVM returns what boxes on this computer are, as a value for POUCH_VM, and
+// whether there are any. Boxes that are here decide; chosen is for when there are
+// none. Unlike StartLocal, it needs no Docker.
+func LocalVM(chosen string) (kind string, hasBoxes bool) {
+	// No database, or one that cannot be read, counts as no boxes. The next
+	// command that needs the database says what is wrong with it.
+	kind, _ = store.MadeWith(filepath.Join(LocalDataDir(), "pouch.db"))
+	return cmp.Or(kind, chosen, "podman"), kind != ""
 }
 
 // StartLocal starts a server inside the current program and returns its
@@ -43,13 +55,13 @@ func StartLocal() (address, token string, stop func(), err error) {
 		return "", "", nil, err
 	}
 	// A server's settings (POUCH_URL and the rest) do not apply here. Only
-	// the ones about how big a box is are read.
+	// the ones about what a box is and how big are read.
 	cfg := Config{
 		Local:     true,
 		URL:       "http://" + listener.Addr().String(),
 		AppDomain: "localhost",
 		DataDir:   LocalDataDir(),
-		VM:        os.Getenv("POUCH_VM"), // empty: like the boxes that are here, or containers
+		VM:        os.Getenv("POUCH_VM"), // only counts while there are no boxes
 		Admin:     "admin",
 	}
 	if err := boxSettingsFromEnv(&cfg); err != nil {

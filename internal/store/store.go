@@ -399,6 +399,17 @@ func (s *Store) OtherMadeWith(madeWith string) (string, error) {
 	return other, err
 }
 
+// MadeWith is OtherMadeWith("") for a database that may be in use by a command
+// that is just creating it. Open would get in the way of that.
+func MadeWith(path string) (string, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	return (&Store{db: db}).OtherMadeWith("")
+}
+
 func (s *Store) BoxByName(name string) (Box, error) {
 	b, err := scanBox(s.db.QueryRow(selectBox+` WHERE b.name = ?`, name))
 	return b, err

@@ -31,10 +31,9 @@ Then, on your own computer:
 pouch login pouch.example.dev
 ```
 
-Every pouch command now works on the server's boxes. `pouch use local` goes back
-to the boxes on your computer, `pouch use pouch.example.dev` to the server, and
-`--on local` does it for one command. `pouch logout pouch.example.dev` signs this
-computer out.
+Every pouch command now works on the server's boxes. `pouch use` switches between
+them and the boxes on your computer, and `--on local` does it for one command.
+`pouch logout pouch.example.dev` signs this computer out.
 
 Boxes are containers. Install the server's Linux updates, and restart it when they
 bring a new kernel, because that is what keeps code in a box from getting out. Names

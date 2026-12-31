@@ -150,6 +150,13 @@ var boxSettings = []struct{ name, question, usual string }{
 	{"POUCH_BOX_DISK_GB", "Most disk a new box may use, in GB", "20"},
 }
 
+// kindNames are the values of POUCH_VM in words.
+var kindNames = map[string]string{
+	"podman": "containers",
+	"msb":    "virtual machines",
+	"fake":   "pretend boxes",
+}
+
 // useBoxSettings puts what was chosen where the server's code looks for it.
 func (cfg config) useBoxSettings() {
 	for name, value := range cfg.BoxSettings {
@@ -163,94 +170,131 @@ func (cfg config) useBoxSettings() {
 func configCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "config",
-		Short: "Choose what is copied into boxes, and how big boxes are",
-		Long: "Asks which settings pouch copy-settings copies (your git name and email,\n" +
-			"and those of each coding agent), and whether pouch new copies them into\n" +
-			"every new box. Then it asks what boxes on this computer should be, and\n" +
-			"how big they may get.",
+		Short: "Choose what boxes are, how big, and what is copied into them",
+		Long: "Shows what is chosen now, and asks which of it to change: whether boxes\n" +
+			"on this computer are containers or virtual machines, how big they may\n" +
+			"get, and which of your settings are copied into boxes. A server has its\n" +
+			"own settings for the first two.",
 		Args:    argCount(0, 0),
 		GroupID: "boxes",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			names := settingNames()
 			if !interactive() {
 				return fmt.Errorf("this asks questions, so it needs a terminal. The answers are kept in %s: "+
 					"skip_settings, a list of any of %q; skip_settings_in_new_boxes, true or false; "+
-					"and box_settings, such as {\"POUCH_BOX_CPUS\": \"4\"}", configPath(), names)
+					"and box_settings, such as {\"POUCH_BOX_CPUS\": \"4\", \"POUCH_VM\": \"msb\"}", configPath(), settingNames())
 			}
 			cfg, err := readConfig()
 			if err != nil {
 				return err
 			}
-			var options []huh.Option[string]
-			for _, name := range names {
-				options = append(options, huh.NewOption(name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+			if cfg.BoxSettings == nil {
+				cfg.BoxSettings = map[string]string{}
 			}
-			var chosen []string
-			intoNew := !cfg.SkipSettingsInNewBoxes
-
-			kind := cmp.Or(cfg.BoxSettings["POUCH_VM"], "podman")
-			aboutBoxes := []huh.Field{huh.NewSelect[string]().Title("What should boxes be?").
-				Description("Boxes you already have keep their kind. Delete them before you change this.").
-				Options(
-					huh.NewOption("Containers, which take less memory and need Docker", "podman"),
-					huh.NewOption("Virtual machines, which are kept apart better", "msb"),
-				).Value(&kind)}
-			sizes := make([]string, len(boxSettings))
-			for i, setting := range boxSettings {
-				sizes[i] = cfg.BoxSettings[setting.name]
-				aboutBoxes = append(aboutBoxes, huh.NewInput().Title(setting.question).
-					Placeholder(setting.usual).Value(&sizes[i]).
-					Validate(func(value string) error {
-						// Check this answer alone, whatever the others are.
-						for _, s := range boxSettings {
-							os.Unsetenv(s.name)
-						}
-						os.Setenv(setting.name, value)
-						return server.CheckBoxSettings()
-					}))
+			kind, hasBoxes := server.LocalVM(cfg.BoxSettings["POUCH_VM"])
+			var sizes []any
+			for _, setting := range boxSettings {
+				sizes = append(sizes, cmp.Or(cfg.BoxSettings[setting.name], setting.usual))
+			}
+			copied := fmt.Sprintf("%d of %d settings", len(settingNames())-len(cfg.SkipSettings), len(settingNames()))
+			if cfg.SkipSettingsInNewBoxes {
+				copied += ", when you ask"
+			} else {
+				copied += ", into every new box"
 			}
 
-			err = huh.NewForm(
-				huh.NewGroup(
-					huh.NewMultiSelect[string]().Title("What should be copied into boxes?").
-						Description("Space ticks and unticks, Enter goes on.").
-						Options(options...).Value(&chosen).
-						Height(len(options)+2), // the title and description count too
-					huh.NewConfirm().Title("Copy it into every new box?").
-						Description("Either way, pouch copy-settings <box> copies it when you ask.").
-						Affirmative("Yes").Negative("No").Value(&intoNew),
-				),
-				huh.NewGroup(aboutBoxes...).Title("Boxes on this computer").
-					Description("A server has its own settings. Leave a size empty for the usual one."),
-			).Run()
+			var change string
+			err = huh.NewSelect[string]().Title("What do you want to change?").Options(
+				huh.NewOption("What boxes here are    "+cmp.Or(kindNames[kind], kind), "kind"),
+				huh.NewOption("How big they may get   "+fmt.Sprintf("%s CPUs, %s GB memory, %s GB disk", sizes...), "sizes"),
+				huh.NewOption("What is copied in      "+copied, "copied"),
+			).Value(&change).Run()
 			if err != nil {
 				return err
 			}
+			switch change {
+			case "kind":
+				if hasBoxes {
+					return fmt.Errorf("the boxes on this computer are %s, and a box cannot change; delete them with pouch rm first", kindNames[kind])
+				}
+				err = chooseKind(&cfg, kind)
+			case "sizes":
+				err = chooseSizes(&cfg)
+			case "copied":
+				err = chooseCopied(&cfg)
+			}
+			if err != nil {
+				return err
+			}
+
 			// Read again: pouch login or pouch use in another terminal
 			// may have changed the file while the questions were open.
-			if cfg, err = readConfig(); err != nil {
+			latest, err := readConfig()
+			if err != nil {
 				return err
 			}
-			cfg.SkipSettingsInNewBoxes = !intoNew
-			cfg.SkipSettings = slices.DeleteFunc(names, func(name string) bool {
-				return slices.Contains(chosen, name)
-			})
-			cfg.BoxSettings = map[string]string{}
-			for i, setting := range boxSettings {
-				if sizes[i] != "" {
-					cfg.BoxSettings[setting.name] = sizes[i]
-				}
-			}
-			// Containers are what boxes are anyway, unless there are virtual
-			// machines already. Not saving it keeps those working.
-			if kind != "podman" {
-				cfg.BoxSettings["POUCH_VM"] = kind
-			}
-			if err := saveConfig(cfg); err != nil {
+			latest.BoxSettings = cfg.BoxSettings
+			latest.SkipSettings = cfg.SkipSettings
+			latest.SkipSettingsInNewBoxes = cfg.SkipSettingsInNewBoxes
+			if err := saveConfig(latest); err != nil {
 				return err
 			}
-			done("Saved your choices. CPUs and memory apply when a box next starts")
+			done("Saved. CPUs and memory apply when a box next starts, the rest to new boxes")
 			return nil
 		},
 	}
+}
+
+func chooseKind(cfg *config, kind string) error {
+	err := huh.NewSelect[string]().Title("What should boxes on this computer be?").Options(
+		huh.NewOption("Containers, which take less memory and need Docker", "podman"),
+		huh.NewOption("Virtual machines, which are kept apart better", "msb"),
+	).Value(&kind).Run()
+	cfg.BoxSettings["POUCH_VM"] = kind
+	return err
+}
+
+func chooseSizes(cfg *config) error {
+	answers := make([]string, len(boxSettings))
+	var questions []huh.Field
+	for i, setting := range boxSettings {
+		answers[i] = cfg.BoxSettings[setting.name]
+		questions = append(questions, huh.NewInput().Title(setting.question).
+			Placeholder(setting.usual).Value(&answers[i]).
+			Validate(func(value string) error {
+				// Check this answer alone, whatever the others are.
+				for _, s := range boxSettings {
+					os.Unsetenv(s.name)
+				}
+				os.Setenv(setting.name, value)
+				return server.CheckBoxSettings()
+			}))
+	}
+	err := huh.NewForm(huh.NewGroup(questions...).Description("Leave one empty for the usual size.")).Run()
+	for i, setting := range boxSettings {
+		cfg.BoxSettings[setting.name] = answers[i]
+	}
+	return err
+}
+
+func chooseCopied(cfg *config) error {
+	var options []huh.Option[string]
+	for _, name := range settingNames() {
+		options = append(options, huh.NewOption(name, name).Selected(!slices.Contains(cfg.SkipSettings, name)))
+	}
+	var chosen []string
+	intoNew := !cfg.SkipSettingsInNewBoxes
+	err := huh.NewForm(huh.NewGroup(
+		huh.NewMultiSelect[string]().Title("What should be copied into boxes?").
+			Description("Space ticks and unticks, Enter goes on.").
+			Options(options...).Value(&chosen).
+			Height(len(options)+2), // the title and description count too
+		huh.NewConfirm().Title("Copy it into every new box?").
+			Description("Either way, pouch copy-settings <box> copies it when you ask.").
+			Affirmative("Yes").Negative("No").Value(&intoNew),
+	)).Run()
+	cfg.SkipSettingsInNewBoxes = !intoNew
+	cfg.SkipSettings = slices.DeleteFunc(settingNames(), func(name string) bool {
+		return slices.Contains(chosen, name)
+	})
+	return err
 }

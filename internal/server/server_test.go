@@ -226,7 +226,7 @@ func TestSigningIn(t *testing.T) {
 		t.Error("one approval handed out two tokens")
 	}
 	alice := &client.Client{Server: ts.http.URL, Token: finish.Token}
-	if me, err := alice.Me(ctx); err != nil || me.User.Name != "alice" {
+	if me, err := alice.Me(ctx); err != nil || me.User.Name != "alice" || me.VM != "fake" {
 		t.Errorf("the token signs in as %q (%v), want alice", me.User.Name, err)
 	}
 

@@ -4,6 +4,7 @@ package cli
 // logout, status and user.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/cli/browser"
 	"github.com/spf13/cobra"
@@ -40,20 +42,27 @@ func accountCommands() []*cobra.Command {
 	}
 
 	use := &cobra.Command{
-		Use:   "use <local | server address>",
+		Use:   "use [local | server address]",
 		Short: "Switch between boxes on this computer and on a server",
 		Long: "Commands work on one place at a time: this computer, or a server you\n" +
-			"have signed in to with pouch login. Switching signs you out of nothing.\n\n" +
+			"have signed in to with pouch login. Switching signs you out of nothing.\n" +
+			"Without a name, it lets you pick one.\n\n" +
 			"For a single command, add --on instead: pouch ls --on local",
-		Example: "  pouch use local\n  pouch use pouch.example.dev",
-		Args:    argCount(1, 1),
+		Example: "  pouch use\n  pouch use local\n  pouch use pouch.example.dev",
+		Args:    argCount(0, 1),
 		GroupID: "server",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := readConfig()
 			if err != nil {
 				return err
 			}
-			if strings.ToLower(args[0]) == localPlace {
+			var name string
+			if len(args) == 1 {
+				name = args[0]
+			} else if name, err = pickPlace(cfg); err != nil {
+				return err
+			}
+			if strings.ToLower(name) == localPlace {
 				cfg.Use = ""
 				if err := saveConfig(cfg); err != nil {
 					return err
@@ -62,7 +71,7 @@ func accountCommands() []*cobra.Command {
 				warnAboutPOUCHON()
 				return nil
 			}
-			s, err := cfg.signInFor(args[0])
+			s, err := cfg.signInFor(name)
 			if err != nil {
 				return err
 			}
@@ -144,6 +153,24 @@ func accountCommands() []*cobra.Command {
 	}
 
 	return []*cobra.Command{status, login, use, logout}
+}
+
+// pickPlace asks which boxes "pouch use" should switch to.
+func pickPlace(cfg config) (string, error) {
+	if len(cfg.Servers) == 0 {
+		return "", errors.New("boxes on this computer are the only ones so far; sign in to a server with: pouch login <address>")
+	}
+	if !interactive() {
+		return "", errors.New("say which boxes to use: pouch use local, or pouch use <server address>")
+	}
+	options := []huh.Option[string]{huh.NewOption("This computer", localPlace)}
+	for _, s := range cfg.Servers {
+		options = append(options, huh.NewOption(hostOf(s.Server), s.Server))
+	}
+	name := cmp.Or(cfg.Use, localPlace) // starts on the one in use
+	err := huh.NewSelect[string]().Title("Which boxes do you want to use?").
+		Options(options...).Value(&name).Run()
+	return name, err
 }
 
 // warnAboutPOUCHON is for "pouch use" in a shell where its choice will
@@ -251,16 +278,21 @@ func login(ctx context.Context, address string) error {
 func printStatus(ctx context.Context) {
 	cfg, _ := readConfig() // place reads the same file, and says what is wrong
 	s, onServer, placeErr := place()
+	kind, _ := server.LocalVM(cmp.Or(os.Getenv("POUCH_VM"), cfg.BoxSettings["POUCH_VM"]))
 	if placeErr != nil {
 		// Still print the paths below: they say where the trouble is.
 		fmt.Printf("Where boxes live could not be worked out:\n\n  %s\n", sentence(placeErr))
 	} else if !onServer {
-		fmt.Println("Boxes live on this computer. No server is involved.")
+		fmt.Printf("Boxes live on this computer, as %s. No server is involved.\n", cmp.Or(kindNames[kind], kind))
+		lipgloss.Println(faint.Render("To change what they are, or how big: pouch config"))
 	} else {
-		if _, err := s.client().Me(ctx); err != nil {
+		if me, err := s.client().Me(ctx); err != nil {
 			fmt.Printf("Boxes should live on %s, but that is not working:\n\n  %s\n\n", hostOf(s.Server), sentence(err))
 		} else {
 			fmt.Printf("Boxes live on %s, where you are signed in as %s.\n", hostOf(s.Server), s.User)
+			if me.VM != "" { // an older server does not say
+				fmt.Printf("They are %s.\n", kindNames[me.VM])
+			}
 		}
 	}
 	// The other places, and how to get to them.

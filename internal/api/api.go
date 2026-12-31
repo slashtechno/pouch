@@ -130,6 +130,8 @@ type Info struct {
 	User User `json:"user"`
 	// A box's app is served at <box>.<this>.
 	AppDomain string `json:"app_domain"`
+	// VM is what the boxes there are: the server's POUCH_VM.
+	VM string `json:"vm"`
 }
 
 // NameRule describes, in words, the names ValidName accepts.

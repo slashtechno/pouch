@@ -151,6 +151,7 @@ Neither a box nor a backup can change from one kind to the other.
 
 ## Changing, upgrading and removing pouch
 
+`pouch status` says what your boxes are and where pouch keeps its files.
 `pouch config` sets how much CPU, memory and disk a box on your computer may use.
 CPU and memory change the next time a box starts, disk only for new boxes.
 

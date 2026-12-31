@@ -114,10 +114,10 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.VM == "" {
-		s.cfg.VM = cmp.Or(other, "podman")
+	if cfg.Local {
+		s.cfg.VM = cmp.Or(other, cfg.VM, "podman") // as LocalVM says
 	} else if other != "" {
-		return nil, fmt.Errorf("some boxes here were made with POUCH_VM=%s and cannot run with POUCH_VM=%s; change it back (with pouch config, or on a server as \"Virtual machines\" in docs/running-a-server.md says), delete them with pouch rm, and then switch", other, cfg.VM)
+		return nil, fmt.Errorf("some boxes here were made with POUCH_VM=%s and cannot run with POUCH_VM=%s; change it back (\"Virtual machines\" in docs/running-a-server.md says how), delete them with pouch rm, and then switch", other, cfg.VM)
 	}
 	switch s.cfg.VM {
 	case "msb":
@@ -131,7 +131,7 @@ func New(cfg Config) (*Server, error) {
 	case "fake":
 		s.vm = vm.NewFake()
 	default:
-		err = fmt.Errorf("POUCH_VM must be msb, podman or fake, got %q", cfg.VM)
+		err = fmt.Errorf("POUCH_VM must be msb, podman or fake, got %q", s.cfg.VM)
 	}
 	if err != nil {
 		return nil, err

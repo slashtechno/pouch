@@ -233,7 +233,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u store.Us
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) {
-	writeJSON(w, http.StatusOK, api.Info{User: toAPIUser(u), AppDomain: s.cfg.AppDomain})
+	writeJSON(w, http.StatusOK, api.Info{User: toAPIUser(u), AppDomain: s.cfg.AppDomain, VM: s.cfg.VM})
 }
 
 // handleAddSSHKey lets one more SSH key into the user's boxes.
