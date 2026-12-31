@@ -140,8 +140,7 @@ func connectLocal() (*client.Client, error) {
 	log.SetOutput(logFile)
 
 	address, token, stop, err := server.StartLocal()
-	var cannotRun vm.CannotRun
-	if errors.As(err, &cannotRun) {
+	if errors.Is(err, vm.ErrNotInstalled) {
 		return nil, fmt.Errorf("%w\n\nOr, to use boxes on a pouch server instead of this computer: pouch login <address>", err)
 	}
 	if err != nil {

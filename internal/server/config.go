@@ -1,8 +1,8 @@
 package server
 
 // The server's settings, which are read from environment variables.
-// SettingsHelp, below, describes them and repeats the defaults, so change
-// both together.
+// "pouch server run --help" (internal/cli/server.go) describes them and
+// repeats the defaults, so change both together.
 
 import (
 	"errors"
@@ -22,12 +22,12 @@ import (
 // a terminal, a systemd unit and a container.
 type Config struct {
 	Addr    string // POUCH_ADDR: where to listen
-	DataDir string // POUCH_DATA: database, keys and, with msb, box disks
+	DataDir string // POUCH_DATA: database, keys and box disks
 	URL     string // POUCH_URL: the address people use to reach this server
 	// POUCH_APP_DOMAIN: the box "shop" is served at shop.<this>. Unset, it
 	// is the hostname in URL.
 	AppDomain string
-	VM        string // POUCH_VM: "msb", "incus" or "fake" (see internal/vm/vm.go)
+	VM        string // POUCH_VM: "msb" or "fake"
 
 	Admin string // POUCH_ADMIN: the admin's username
 
@@ -53,7 +53,7 @@ const SettingsHelp = "Settings are environment variables. An empty one counts as
 	"                            (default http://localhost:7680)\n" +
 	"  POUCH_ADDR                address to listen on (default 127.0.0.1:7680);\n" +
 	"                            needs POUCH_URL set as well\n" +
-	"  POUCH_DATA                folder for the database, keys and, with msb, box disks\n" +
+	"  POUCH_DATA                folder for the database and box disks\n" +
 	"                            (default ~/.local/share/pouch/server)\n" +
 	"  POUCH_APP_DOMAIN          apps are served at <box>.<this>\n" +
 	"                            (default the host in POUCH_URL)\n" +
@@ -67,9 +67,8 @@ const SettingsHelp = "Settings are environment variables. An empty one counts as
 	"                            sign people in through an OpenID Connect provider\n" +
 	"                            instead of passwords. POUCH_ADMIN is then your\n" +
 	"                            username there\n" +
-	"  POUCH_VM                  what boxes are: msb for virtual machines, incus for\n" +
-	"                            containers, or fake to try the server without any\n" +
-	"                            (default msb)"
+	"  POUCH_VM                  msb, or fake to try the server without virtual\n" +
+	"                            machines (default msb)"
 
 // ConfigFromEnv fills in a Config, using defaults that suit running pouch
 // on your own computer. A setting that is empty counts as not set.
@@ -79,14 +78,9 @@ func ConfigFromEnv() (Config, error) {
 	if os.Getenv("POUCH_ADDR") != "" && os.Getenv("POUCH_URL") == "" {
 		return Config{}, errors.New("POUCH_ADDR is set, so set POUCH_URL as well: the address people use to reach this server, such as https://pouch.example.dev")
 	}
-	// In full, because Incus is told which folder its boxes belong to.
-	dataDir, err := filepath.Abs(env("POUCH_DATA", filepath.Join(paths.Data(), "server")))
-	if err != nil {
-		return Config{}, err
-	}
 	c := Config{
 		Addr:    env("POUCH_ADDR", "127.0.0.1:7680"),
-		DataDir: dataDir,
+		DataDir: env("POUCH_DATA", filepath.Join(paths.Data(), "server")),
 		// Hostnames are compared in lowercase everywhere.
 		URL: strings.ToLower(strings.TrimRight(env("POUCH_URL", "http://localhost:7680"), "/")),
 		VM:  env("POUCH_VM", "msb"),

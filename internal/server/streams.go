@@ -115,8 +115,8 @@ func (s *Server) sendBackup(ctx context.Context, ws *websocket.Conn, b store.Box
 // handleRestore makes a new box from an uploaded backup.
 //
 // The archive is unpacked by the VM tool on the server itself, outside any
-// box. For Incus, vm/backup.go checks it first. For microsandbox, members are
-// trusted that far.
+// box. Members are trusted that far. If that ever has to change, this is
+// the place to check the archive or the person.
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, u store.User) {
 	name := r.PathValue("name")
 	// Before receiving what may be gigabytes.

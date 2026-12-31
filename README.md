@@ -8,8 +8,7 @@ away from your own computer.
 
 ## Start
 
-You need an Apple Silicon Mac, or Linux with `/dev/kvm`
-([or without](docs/running-a-server.md#without-virtual-machines)), and
+You need an Apple Silicon Mac, or Linux with `/dev/kvm`, and
 [Go](https://go.dev/dl/) to build pouch:
 
 ```sh

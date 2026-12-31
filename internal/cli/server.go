@@ -40,7 +40,7 @@ func serverCommand() *cobra.Command {
 		Use:   "invite [username]",
 		Short: "Print a link for choosing a password: the first one, or a lost one",
 		Long: "Run this on the machine the server runs on, with the same settings\n" +
-			"(docs/running-a-server.md has the command, under \"Other people\").\n" +
+			"(in a container: docker compose exec pouch pouch server invite).\n" +
 			"Without a username it is for the admin. It works whether or not the server\n" +
 			"is running.",
 		Args: argCount(0, 1),

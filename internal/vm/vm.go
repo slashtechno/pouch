@@ -1,57 +1,12 @@
-// Package vm is everything pouch asks of the tool that runs boxes. The
-// server only knows the VM interface. Behind it, POUCH_VM chooses between:
-//
-//   - msb: virtual machines, made by microsandbox (msb.go)
-//   - incus: containers, made by Incus, for machines that cannot run
-//     virtual machines (incus.go)
-//   - fake: nothing at all, for trying the server and for tests (fake.go)
+// Package vm is everything pouch asks of a virtual machine tool. The
+// server only knows the VM interface, so the tool behind it can be swapped
+// without touching anything else.
 package vm
 
 import (
 	"context"
-	"fmt"
 	"io"
 )
-
-// New gets the tool named by POUCH_VM ready. dataDir is pouch's data
-// folder.
-func New(name, dataDir string) (VM, error) {
-	switch name {
-	case "msb":
-		return newMsb(dataDir)
-	case "incus":
-		return newIncus(dataDir)
-	case "fake":
-		return NewFake(), nil
-	}
-	return nil, fmt.Errorf("POUCH_VM must be msb, incus or fake, got %q", name)
-}
-
-// CleanUp deletes everything pouch made with a tool, such as the image new
-// boxes start from. It is for after the last box is gone.
-func CleanUp(name, dataDir string) error {
-	switch name {
-	case "msb":
-		return cleanUpMsb(dataDir)
-	case "incus":
-		return cleanUpIncus(dataDir)
-	}
-	return nil // fake keeps nothing
-}
-
-// CannotRun is the error when a tool cannot run boxes on this machine as
-// it is: the tool is missing, for example.
-type CannotRun struct{ Reason string }
-
-func (c CannotRun) Error() string { return c.Reason }
-
-// ImageDiskGB is the size of the image's disk. A box's disk can be larger
-// but not smaller.
-const ImageDiskGB = 8
-
-// builderName is the temporary machine that images are built in. Boxes
-// cannot have a name that starts with pouch.
-const builderName = "pouch-builder"
 
 // Spec is what a new box should look like.
 type Spec struct {

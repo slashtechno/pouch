@@ -12,10 +12,12 @@ at the machine. Ports 80 and 443 have to be reachable from the internet,
 for the HTTPS certificates.
 
 Boxes are virtual machines, and `/dev/kvm` is what lets a computer run
-them; `ls /dev/kvm` tells you whether it is there. Most PCs have it, and
-so does a Raspberry Pi 5. Many rented servers (VPSs) do not, and neither
-does a Raspberry Pi Zero 2 W. On those, boxes can be containers instead,
-which is set up [differently](#without-virtual-machines).
+them. Most PCs and mini PCs have it, and so does a Raspberry Pi 5. A
+rented server (VPS) is itself a virtual machine and often does not:
+Hetzner Cloud and Oracle's free ARM servers, for example, do not offer it.
+A Raspberry Pi Zero 2 W cannot run boxes either. Before you pay for a
+server, ask whether it has "nested virtualization". On a machine you
+already have, `ls /dev/kvm` tells you.
 
 On that machine:
 
@@ -187,9 +189,9 @@ themselves within a minute or so, and anything else that was running in a
 terminal there is gone. If the upgrade changed what goes into a box, the
 next `pouch new` takes a few minutes, as the first one did.
 
-With Docker, everything worth keeping is in the `pouch_pouch-data` volume:
-the database, the server's key to every box, and the boxes' disks. Keep a
-copy as safe as the server itself. To make one, stop the server, copy the
+Everything worth keeping is in the `pouch_pouch-data` volume: the
+database, the server's key to every box, and the boxes' disks. Keep a copy
+as safe as the server itself. To make one, stop the server, copy the
 volume and start it again:
 
 ```sh
@@ -204,114 +206,6 @@ docker compose start
 On a Raspberry Pi, `pouch cp` takes minutes rather than seconds, because
 its usual filesystem (ext4) copies the whole disk.
 
-To run a server on an Apple Silicon Mac, use `pouch server run` with the
-same settings in its environment, plus `POUCH_ADDR` for the address to
-listen on.
-
-## Without virtual machines
-
-With `POUCH_VM=incus`, boxes are containers made by
-[Incus](https://linuxcontainers.org/incus/). They work the same and need
-less memory, but a container is a weaker wall than a virtual machine:
-[Security](security.md#boxes-that-are-containers) says what that means. If
-your machine has `/dev/kvm`, stay with virtual machines.
-
-Pouch then runs directly on the machine instead of in Docker. These steps
-are for Debian 13, or a Raspberry Pi OS based on it, on a machine without
-Docker: Docker's firewall rules cut Incus containers off from the internet.
-(Docker inside boxes is fine.) DNS and ports are as [above](#setting-up).
-
-First install Incus, and set aside disk space for all boxes together, here
-30 GB. `df -h /` shows what is free; leave at least 5 GB of it, and more if
-you will back up large boxes.
-
-```sh
-sudo apt update
-sudo apt install incus-base btrfs-progs caddy
-sudo incus admin init --auto --storage-backend btrfs --storage-create-loop 30
-```
-
-Build pouch on your own computer, which is quicker than on a small server,
-and copy it over with two files from the `deploy` folder. If `uname -m` on
-the server says `aarch64`, write `arm64` instead of `amd64`:
-
-```sh
-git clone https://github.com/slashtechno/pouch
-cd pouch
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o pouch ./cmd/pouch
-scp pouch deploy/pouch.service deploy/Caddyfile you@your-server:
-```
-
-On the server, run `sudo nano /etc/pouch.env` and put the settings in:
-
-```
-POUCH_URL=https://pouch.example.dev
-POUCH_VM=incus
-POUCH_ADDR=127.0.0.1:8080
-POUCH_DATA=/var/lib/pouch
-```
-
-Then put everything in its place and start it:
-
-```sh
-sudo chmod 600 /etc/pouch.env
-sudo install pouch /usr/local/bin/
-sudo cp pouch.service /etc/systemd/system/
-sed 's/pouch:8080/127.0.0.1:8080/' Caddyfile | sudo tee /etc/caddy/Caddyfile
-sudo systemctl enable --now pouch
-sudo systemctl restart caddy
-sudo journalctl -u pouch --no-pager
-```
-
-The last one shows the link for choosing your password. From there it goes
-on as with Docker, from `pouch login` above. Where this page has a `docker
-compose` command, use these:
-
-| To | Run |
-|---|---|
-| apply settings | `sudo systemctl restart pouch` |
-| see the log | `sudo journalctl -u pouch --no-pager` |
-| upgrade | build and `scp` again, `sudo install pouch /usr/local/bin/`, restart |
-| get back in when locked out | `sudo sh -c 'set -a; . /etc/pouch.env; pouch server invite'` |
-| back up | `pouch backup` for each box; accounts are in `/var/lib/pouch` |
-
-**With little memory**, set `POUCH_BOX_MEMORY_GB` (see
-[above](#settings-upgrades-and-backups)). The first `pouch new` needs about
-1 GB, so on a machine with less, add swap first:
-
-```sh
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-echo '/swapfile none swap defaults 0 0' | sudo tee -a /etc/fstab
-sudo swapon -a
-```
-
-Raspberry Pi OS also ignores memory limits until you add
-`cgroup_enable=memory` to the end of the line in
-`/boot/firmware/cmdline.txt` and restart.
-
-**On your own Linux computer**, for boxes without a server, install Incus as
-above, run `sudo usermod -aG incus-admin $USER`, and log out and in. Then
-put `export POUCH_VM=incus` in your shell's startup file. That group can do
-anything on the computer, as Docker's can.
-
-### Switching between the two
-
-A box, and a backup of one, only works with the `POUCH_VM` it was made
-with. So copy the files you want to keep to your computer, delete every box
-with `pouch rm`, and then change `POUCH_VM`. If you forget a box, pouch
-refuses to start and tells you which. Everything else the old setting left
-behind, it deletes.
-
-A server in Docker only does virtual machines. To move it to containers,
-delete its boxes, run `docker compose down -v`, which also deletes its
-accounts, remove Docker, and set up as above.
-
-To remove pouch from Incus altogether, delete the boxes and then run:
-
-```sh
-sudo incus project delete pouch --force
-sudo incus network delete pouch
-sudo incus network acl delete pouch
-```
+Without Docker, the server is `pouch server run` with the same settings in
+its environment, plus `POUCH_ADDR` for the address to listen on. That is
+also how to run one on an Apple Silicon Mac.

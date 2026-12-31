@@ -24,7 +24,7 @@ import (
 
 // LocalDataDir is the folder that holds the boxes on this computer. It is
 // never the folder a server uses, so running both on one computer does not
-// mix them. (With POUCH_VM=incus only one of the two can run there.)
+// mix them.
 func LocalDataDir() string {
 	return filepath.Join(paths.Data(), "boxes")
 }

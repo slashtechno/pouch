@@ -10,10 +10,9 @@ export DEBIAN_FRONTEND=noninteractive
 files=/opt/pouch-image/files
 
 echo "==> System packages"
-# libnss-myhostname lets the box look up its own name, which sudo complains
-# about otherwise. ncurses-term and kitty-terminfo describe newer terminals
-# (Ghostty, kitty, WezTerm and others) to the box. Without them, programs
-# such as clear and vim refuse to run when you connect from one of them.
+# ncurses-term and kitty-terminfo describe newer terminals (Ghostty, kitty,
+# WezTerm and others) to the box. Without them, programs such as clear and
+# vim refuse to run when you connect from one of them.
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   systemd systemd-sysv dbus dbus-user-session libpam-systemd \
@@ -21,14 +20,9 @@ apt-get install -y -qq --no-install-recommends \
   git gh build-essential pkg-config python3 python3-venv \
   jq ripgrep fd-find tmux vim-tiny nano less htop tree \
   unzip zip xz-utils rsync file man-db \
-  iproute2 iputils-ping bind9-dnsutils libnss-myhostname \
-  procps psmisc locales bash-completion \
+  iproute2 iputils-ping bind9-dnsutils procps psmisc locales bash-completion \
   ncurses-term kitty-terminfo \
   > /dev/null
-
-# Debian lets everyone use ping through a kernel setting that a container
-# may not change.
-setcap cap_net_raw+ep /usr/bin/ping
 
 # Debian files Ghostty's description under "ghostty", but Ghostty itself
 # says it is "xterm-ghostty".
@@ -105,13 +99,7 @@ echo "==> Cleaning up"
 # Debian's container image carries this file to stop packages from starting
 # their services while an image is built. A box is a whole machine, where
 # "apt-get install" should start them.
-rm -f /usr/sbin/policy-rc.d
-# A box is told its name when it starts. With this file it would go by the
-# name that the image, or the box it was copied from, had.
-rm -f /etc/hostname
-# Every box must have its own machine ID, so the image ships with an empty
-# one, which systemd fills in when a box first starts.
-: > /etc/machine-id
+rm /usr/sbin/policy-rc.d
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache /home/dev/.cache /opt/pouch-image
 echo "==> Done"

@@ -109,7 +109,15 @@ func New(cfg Config) (*Server, error) {
 	if s.store, err = store.Open(filepath.Join(cfg.DataDir, "pouch.db")); err != nil {
 		return nil, fmt.Errorf("opening the database: %w", err)
 	}
-	if s.vm, err = s.openVM(); err != nil {
+	switch cfg.VM {
+	case "msb":
+		s.vm, err = vm.NewMsb(filepath.Join(cfg.DataDir, "vm"))
+	case "fake":
+		s.vm = vm.NewFake()
+	default:
+		err = fmt.Errorf("POUCH_VM must be msb or fake, got %q", cfg.VM)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if s.sshKey, err = loadOrCreateSSHKey(filepath.Join(cfg.DataDir, "server_ssh_key")); err != nil {

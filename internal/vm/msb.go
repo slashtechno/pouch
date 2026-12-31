@@ -1,68 +1,53 @@
 package vm
 
-// Boxes as virtual machines, made with microsandbox (POUCH_VM=msb). The
-// only file that runs its command, msb.
+// The only file that runs microsandbox. To replace microsandbox with
+// another tool, write another implementation of VM beside this one.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
+	"time"
 )
 
 // msbVM drives microsandbox through its command-line tool, msb. Each call
 // is something you can paste into a terminal to see what happened (set
 // MSB_HOME to the same folder first).
-type msbVM struct{ tool }
+type msbVM struct {
+	bin  string // path to msb
+	home string // MSB_HOME: where microsandbox keeps boxes and snapshots
+}
 
-// msbHome is the folder where microsandbox keeps boxes and snapshots.
-func msbHome(dataDir string) string { return filepath.Join(dataDir, "vm") }
+const (
+	builderName = "pouch-builder" // temporary machine used to build the image
+	baseImage   = "debian:13"
+	// ImageDiskGB is the size of the image's disk. A box's disk can be
+	// larger but not smaller.
+	ImageDiskGB = 8
+)
 
-// newMsb finds msb and prepares its data folder.
-func newMsb(dataDir string) (VM, error) {
-	if _, err := os.Stat("/dev/kvm"); runtime.GOOS == "linux" && errors.Is(err, os.ErrNotExist) {
-		return nil, CannotRun{`this machine has no /dev/kvm, so it cannot run virtual machines. To make boxes containers instead, set POUCH_VM=incus; see "Without virtual machines" in docs/running-a-server.md`}
-	}
+// ErrNotInstalled is returned when microsandbox is missing.
+var ErrNotInstalled = errors.New("microsandbox, the tool that runs boxes, is not installed; install it with: curl -fsSL https://install.microsandbox.dev | sh")
+
+// NewMsb finds msb and prepares its data folder.
+func NewMsb(home string) (VM, error) {
 	bin, err := findMsb()
 	if err != nil {
 		return nil, err
 	}
 	// microsandbox refuses a data folder that other accounts can write to.
-	home := msbHome(dataDir)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
 	}
-	return &msbVM{tool{bin: bin, env: "MSB_HOME=" + home}}, nil
-}
-
-// cleanUpMsb deletes everything microsandbox keeps for pouch, unless there
-// is a machine among it that pouch did not expect.
-func cleanUpMsb(dataDir string) error {
-	home := msbHome(dataDir)
-	if _, err := os.Stat(home); errors.Is(err, os.ErrNotExist) {
-		return nil // it was never used
-	}
-	bin, err := findMsb()
-	if err != nil {
-		return fmt.Errorf("its files are in %s: %w", home, err)
-	}
-	m := &msbVM{tool{bin: bin, env: "MSB_HOME=" + home}}
-	machines, err := m.Running(context.Background())
-	if err != nil {
-		return err
-	}
-	for name := range machines {
-		if name != builderName {
-			return fmt.Errorf("it holds a box named %s that pouch has no record of; look at it with: MSB_HOME=%s msb list. If you do not need it, delete that folder", name, home)
-		}
-	}
-	return os.RemoveAll(home)
+	return &msbVM{bin: bin, home: home}, nil
 }
 
 func findMsb() (string, error) {
@@ -77,8 +62,65 @@ func findMsb() (string, error) {
 			}
 		}
 	}
-	return "", CannotRun{"microsandbox, the tool that runs boxes, is not installed; install it with: curl -fsSL https://install.microsandbox.dev | sh"}
+	return "", ErrNotInstalled
 }
+
+// run calls msb and returns what it printed.
+func (m *msbVM) run(ctx context.Context, args ...string) (string, error) {
+	return m.runWith(ctx, "", nil, args...)
+}
+
+// runWith is run for the few calls that need more: stdin is typed into
+// the command when it is not empty, and the command's output goes to
+// showTo as it appears, instead of being returned, when that is not nil.
+func (m *msbVM) runWith(ctx context.Context, stdin string, showTo io.Writer, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, m.bin, args...)
+	cmd.Env = append(os.Environ(), "MSB_HOME="+m.home)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	// Output and error messages are kept apart, so that a warning never
+	// ends up in the middle of output that is about to be read as JSON.
+	output := limitedBuffer{limit: 1 << 20}
+	complaints := limitedBuffer{limit: 1 << 20}
+	if showTo != nil {
+		cmd.Stdout = showTo
+		cmd.Stderr = showTo
+	} else {
+		cmd.Stdout = &output
+		cmd.Stderr = &complaints
+	}
+	if err := cmd.Run(); err != nil {
+		detail := strings.TrimSpace(complaints.String())
+		if detail == "" {
+			detail = err.Error()
+		}
+		return output.String(), fmt.Errorf("the VM tool failed (msb %s): %s", args[0], detail)
+	}
+	return output.String(), nil
+}
+
+// limitedBuffer collects output up to a limit and quietly drops the rest.
+// Commands run inside a box are the box owner's to tamper with, and must
+// not be able to fill the server's memory.
+//
+// The bytes.Buffer is a named field on purpose. Embedding it would also
+// give this type the buffer's other ways of being written to, which know
+// nothing of the limit, and Go uses one of them when copying a command's
+// output.
+type limitedBuffer struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *limitedBuffer) Write(data []byte) (int, error) {
+	if room := b.limit - b.buffer.Len(); room > 0 {
+		b.buffer.Write(data[:min(room, len(data))])
+	}
+	return len(data), nil
+}
+
+func (b *limitedBuffer) String() string { return b.buffer.String() }
 
 func imageGroup(tag string) string { return "pouch-base-" + tag }
 
@@ -110,7 +152,7 @@ func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log 
 	// A flat disk (rather than layers) is what lets Docker work inside.
 	// 1 GB is enough for the setup script, and a build that takes more
 	// can push a small server, such as a Raspberry Pi, into swapping.
-	_, err := m.run(ctx, "create", "debian:13", "--name", builderName, "--replace",
+	_, err := m.run(ctx, "create", baseImage, "--name", builderName, "--replace",
 		"--memory", "1G", "--root-disk", fmt.Sprintf("flat:%dG", ImageDiskGB), "--quiet")
 	if err != nil {
 		return err
@@ -210,7 +252,7 @@ func (m *msbVM) Import(ctx context.Context, path string, spec Spec) error {
 	group := tempGroup(spec.Name)
 	m.removeGroup(ctx, group)
 	if _, err := m.run(ctx, "snapshot", "import", group, "--file", path); err != nil {
-		return cannotRestore("virtual machines", err)
+		return err
 	}
 	defer m.removeGroup(ctx, group)
 	return m.createFrom(ctx, group, "", spec)
@@ -301,6 +343,28 @@ func sshPortMapping(port int) string {
 	return fmt.Sprintf("127.0.0.1:%d:22", port)
 }
 
+// freePort asks the system for a port that nothing is using.
+func freePort() (int, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+// portIsTaken reports whether some program answers on the port. Asking
+// by connecting, rather than by trying to listen there, also notices a
+// program that listens on every address of this machine at once.
+func portIsTaken(port int) bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 func (m *msbVM) Stop(ctx context.Context, name string) error {
 	_, err := m.run(ctx, "stop", name)
 	return err
@@ -331,7 +395,9 @@ func (m *msbVM) Running(ctx context.Context) (map[string]bool, error) {
 }
 
 func (m *msbVM) Exec(ctx context.Context, name, stdin string, command ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, execTimeout)
+	// Everything the server runs in a box is quick. A box that has been
+	// tampered with to hang must not hang the server too.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return m.runWith(ctx, stdin, nil, append([]string{"exec", name, "--"}, command...)...)
 }
