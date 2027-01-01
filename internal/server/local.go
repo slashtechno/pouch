@@ -55,7 +55,7 @@ func StartLocal() (address, token string, stop func(), err error) {
 		return "", "", nil, err
 	}
 	// A server's settings (POUCH_URL and the rest) do not apply here. Only
-	// the ones about what a box is and how big are read.
+	// the ones about boxes are read.
 	cfg := Config{
 		Local:     true,
 		URL:       "http://" + listener.Addr().String(),

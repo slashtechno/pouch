@@ -176,7 +176,8 @@ Settings are lines in `deploy/.env`, and `docker compose up -d` applies a change
 most likely to want are `POUCH_BOX_CPUS`, `POUCH_BOX_MEMORY_GB` and
 `POUCH_BOX_DISK_GB`. They are the most one box may use, not set aside for it, so
 leave room for several busy boxes at once. The disk setting applies only to new
-boxes.
+boxes. `POUCH_BOX_IMAGE` has new boxes start as
+[an image of your own](using-pouch.md#an-image-of-your-own).
 
 To upgrade, run `git pull` and `docker compose up -d --build`. Every box restarts.
 Apps and commands kept with `box keep` come back by themselves; anything else that

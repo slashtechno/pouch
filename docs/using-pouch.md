@@ -155,6 +155,36 @@ For virtual machines on your own computer, install
 A computer has one kind at a time, so delete your boxes before you change it.
 Neither a box nor a backup can change from one kind to the other.
 
+## An image of your own
+
+New boxes start as a copy of an image that pouch downloads. To have more in them,
+make your own from it, with a `Dockerfile`:
+
+```dockerfile
+FROM ghcr.io/slashtechno/pouch-box:1
+RUN apt-get update && apt-get install -y ffmpeg
+```
+
+```sh
+docker build --tag ghcr.io/you/my-box:1 --push .
+```
+
+For a server with another kind of processor than your computer, add
+`--platform linux/amd64` (Intel and AMD) or `linux/arm64` (ARM).
+
+Then name it in `pouch config`, or on a server with `POUCH_BOX_IMAGE`. Anyone must be
+able to download it. pouch downloads an image once, so give it a new number
+whenever you change it. Boxes you already have stay as they are.
+
+An image for containers does not have to be published. Leave out `--push`, and hand
+it to pouch yourself:
+
+```sh
+docker save ghcr.io/you/my-box:1 | docker exec -i pouch-boxes podman load
+```
+
+On a server, that is `docker compose exec -T pouch podman load`.
+
 ## Changing, upgrading and removing pouch
 
 `pouch status` says what your boxes are and where pouch keeps its files.
@@ -164,11 +194,6 @@ CPU and memory change the next time a box starts, disk only for new boxes.
 To upgrade pouch, run the `go install` line from the
 [README](../README.md#start) again. Your boxes stay, though an upgrade may stop them. Inside a box,
 `sudo apt update && sudo apt upgrade` and `mise upgrade` update its tools.
-
-To change what goes into new boxes, `git clone
-https://github.com/slashtechno/pouch`, edit `image/setup.sh` and the files beside
-it, and run `go install ./cmd/pouch`. From then on, upgrade with `git pull` and
-the same command.
 
 To remove pouch, delete your boxes with `pouch rm`. Then delete what it keeps in
 Docker, the folders `~/.config/pouch`, `~/.local/share/pouch` and

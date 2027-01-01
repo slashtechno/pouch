@@ -138,7 +138,7 @@ func (c *Client) Boxes(ctx context.Context) ([]api.Box, error) {
 	return out, err
 }
 
-// Image says whether the image new boxes start from has been built.
+// Image says whether the image new boxes start from is on the server.
 func (c *Client) Image(ctx context.Context) (api.Image, error) {
 	var out api.Image
 	err := c.call(ctx, "GET", "/image", nil, &out)

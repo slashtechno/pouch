@@ -22,7 +22,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/slashtechno/pouch/image"
 	"github.com/slashtechno/pouch/internal/store"
 	"github.com/slashtechno/pouch/internal/vm"
 )
@@ -66,14 +65,6 @@ type Server struct {
 	wrongPasswords   map[string]int
 	lockedUntil      map[string]time.Time
 	wrongPasswordsMu sync.Mutex
-
-	// The box image. See image.go.
-	imageArchive []byte // the image folder, packed
-	imageTag     string
-	// A build outlives the request that started it, so it has its own
-	// context, which ends when the server stops.
-	buildCtx    context.Context
-	cancelBuild context.CancelFunc
 }
 
 // New opens the database and gets everything ready to serve.
@@ -148,11 +139,6 @@ func New(cfg Config) (*Server, error) {
 	if s.sshKey, err = loadOrCreateSSHKey(filepath.Join(cfg.DataDir, "server_ssh_key")); err != nil {
 		return nil, fmt.Errorf("preparing the server's SSH key: %w", err)
 	}
-	if s.imageArchive, err = image.Archive(); err != nil {
-		return nil, fmt.Errorf("packing the box image files: %w", err)
-	}
-	s.imageTag = image.Tag(s.imageArchive)
-	s.buildCtx, s.cancelBuild = context.WithCancel(context.Background())
 	// The admin named in the settings exists from the start.
 	if _, err := firstAdmin(s.store, cfg.Admin); err != nil {
 		return nil, err
@@ -276,8 +262,6 @@ func (s *Server) urlFor(r *http.Request) string {
 // finishRequests stops taking new requests and gives those in progress,
 // such as a box being copied, some time to end.
 func (s *Server) finishRequests(httpServer *http.Server, upTo time.Duration) {
-	// An image build would not end for anything less.
-	s.cancelBuild()
 	ctx, cancel := context.WithTimeout(context.Background(), upTo)
 	defer cancel()
 	if err := httpServer.Shutdown(ctx); err != nil {
@@ -363,7 +347,7 @@ func (s *Server) tidyEvery(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// lock makes work on one named thing take turns: a box, the image build,
+// lock makes work on one named thing take turns: a box, the image download,
 // or start-up. It waits until ctx ends. Call the returned function when
 // done. To lock a box, use lockBox, which also reads it again.
 //

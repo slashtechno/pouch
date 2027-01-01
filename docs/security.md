@@ -17,6 +17,9 @@ provider tells the server at 169.254.169.254, such as a set-up script.
 A virtual machine can reach the internet, but not the machine it is on, that
 machine's network, or other boxes.
 
+Boxes start as an image that GitHub builds from pouch's `image` folder, or one you
+choose. Whoever can publish that image decides what is in new boxes.
+
 The server is trusted. It holds a key to every box and can read what passes
 through an app's web address. Run your own, or use one run by someone you trust.
 Its admins can connect to every box and open every private app.

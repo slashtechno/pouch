@@ -45,7 +45,10 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
   CLI.
 - What goes into a box is the `image/` folder: `setup.sh` and the files it
   copies. Prefer editing those to adding provisioning code in Go. Keep the
-  shell plain: a list of commands a beginner can read top to bottom.
+  shell plain: a list of commands a beginner can read top to bottom. GitHub
+  builds the image and pouch only downloads it, so raise the number in
+  `internal/server/image.go` with every change, and in `docs/using-pouch.md`.
+  Upgrade a server only after the "Box image" run on GitHub has passed.
 - The VM tool, microsandbox, was chosen after trying it on a Mac and a
   Raspberry Pi 5: it runs inside a container given `/dev/kvm`, boots
   systemd, and its `msb` command does everything pouch needs without cgo.
@@ -82,7 +85,7 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 | `internal/cli` | the commands: what you type and what gets printed |
 | `internal/client` | one method per API request |
 | `internal/api` | the shapes of requests and replies |
-| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH and what takes long: new, copy, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
+| `internal/server` | start-up and shutdown (`server.go`), settings (`config.go`), the API (`api*.go`, and `streams.go` for SSH and what takes long: new, copy, backup and restore), sign-in (`auth.go`, `oidc.go`), web pages (`web.go`), apps (`proxy.go`), what happens to a box (`boxes.go`), downloading the image new boxes start from (`image.go`), connections into boxes (`boxssh.go`), running without a server (`local.go`) |
 | `internal/store` | every SQL statement, and the migrations |
 | `internal/vm` | starting and stopping boxes: containers (`podman.go`, and `docker.go` for your own computer), or virtual machines (`msb.go`) |
 | `internal/paths` | where pouch keeps its files on a computer |
@@ -119,6 +122,9 @@ go build ./... && go vet ./... && go test ./...
 # without virtual machines, and with a data folder to throw away:
 POUCH_VM=fake POUCH_DATA=$(mktemp -d) go run ./cmd/pouch server run
 ```
+
+To try a change to `image/` before it is published, build it with the new number
+and load it, as "An image of your own" in `docs/using-pouch.md` describes.
 
 Boxes on your own computer need Docker, or microsandbox (`msb`) and either an Apple
 Silicon Mac or Linux with `/dev/kvm`. `pouch server run` can make containers only in

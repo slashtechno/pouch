@@ -157,11 +157,11 @@ func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
-	if err := s.buildImage(ctx); err != nil {
+	if err := s.downloadImage(ctx); err != nil {
 		return store.Box{}, err
 	}
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {
-		return s.vm.Create(ctx, spec, s.imageTag)
+		return s.vm.Create(ctx, spec, s.cfg.BoxImage)
 	})
 }
 

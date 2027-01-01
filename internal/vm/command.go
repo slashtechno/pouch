@@ -12,9 +12,8 @@ import (
 
 // runCommand runs one of the programs that boxes need, such as msb, podman or
 // tar, and returns what it printed. stdin is typed into the program when it is
-// not nil. The program's output goes to showTo as it appears, instead of being
-// returned, when that is not nil.
-func runCommand(cmd *exec.Cmd, stdin io.Reader, showTo io.Writer) (string, error) {
+// not nil.
+func runCommand(cmd *exec.Cmd, stdin io.Reader) (string, error) {
 	// Ctrl-C in a terminal goes to every program in the same group. In a
 	// group of its own, this one keeps going until pouch decides, by way of
 	// the command's context, that it should stop.
@@ -26,15 +25,10 @@ func runCommand(cmd *exec.Cmd, stdin io.Reader, showTo io.Writer) (string, error
 	// ends up in the middle of output that is about to be read as JSON.
 	output := limitedBuffer{limit: 1 << 20}
 	complaints := limitedBuffer{limit: 1000} // the first few say what is wrong
-	if showTo != nil {
-		cmd.Stdout = showTo
-		cmd.Stderr = showTo
-	} else {
-		if cmd.Stdout == nil { // a backup goes straight to its file
-			cmd.Stdout = &output
-		}
-		cmd.Stderr = &complaints
+	if cmd.Stdout == nil {                   // a backup goes straight to its file
+		cmd.Stdout = &output
 	}
+	cmd.Stderr = &complaints
 	if err := cmd.Run(); err != nil {
 		detail := strings.TrimSpace(complaints.String())
 		if detail == "" {

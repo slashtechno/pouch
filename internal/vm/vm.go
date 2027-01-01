@@ -5,16 +5,14 @@ package vm
 
 import (
 	"context"
-	"io"
 	"net"
 	"time"
 )
 
-const (
-	builderName = "pouch-builder" // temporary box used to build the image
-	baseImage   = "debian:13"
-	dialTimeout = 5 * time.Second
-)
+const dialTimeout = 5 * time.Second
+
+// MinDiskGB is the smallest disk a box may have. The image alone takes 2 GB.
+const MinDiskGB = 8
 
 // Spec is what a new box should look like.
 type Spec struct {
@@ -25,15 +23,13 @@ type Spec struct {
 }
 
 type VM interface {
-	// HasImage reports whether the box image with this tag has been built.
-	HasImage(ctx context.Context, tag string) (bool, error)
-	// BuildImage unpacks the archive (a tar of the image folder) in a fresh
-	// Debian machine, runs its setup.sh there, and keeps the result as the
-	// image new boxes start from.
-	BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error
+	// HasImage reports whether an image, named as for "docker pull", is here.
+	HasImage(ctx context.Context, image string) (bool, error)
+	// DownloadImage gets an image from its registry, and deletes older ones.
+	DownloadImage(ctx context.Context, image string) error
 
-	// Create makes and starts a box from the image.
-	Create(ctx context.Context, spec Spec, imageTag string) error
+	// Create makes and starts a box from an image that is here.
+	Create(ctx context.Context, spec Spec, image string) error
 	// Copy makes and starts a box with the same disk as source, which must
 	// be stopped.
 	Copy(ctx context.Context, source string, spec Spec) error

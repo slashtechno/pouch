@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -26,10 +25,6 @@ type msbVM struct {
 	bin  string // path to msb
 	home string // MSB_HOME: where microsandbox keeps boxes and snapshots
 }
-
-// ImageDiskGB is the size of the image's disk. A box's disk can be larger but
-// not smaller.
-const ImageDiskGB = 8
 
 // ErrNotInstalled is returned when microsandbox is missing.
 var ErrNotInstalled = errors.New("microsandbox, the tool that runs boxes, is not installed; install it with: curl -fsSL https://install.microsandbox.dev | sh")
@@ -70,91 +65,54 @@ func findMsb() (string, error) {
 
 // run calls msb and returns what it printed.
 func (m *msbVM) run(ctx context.Context, args ...string) (string, error) {
-	return m.runWith(ctx, "", nil, args...)
+	return m.runWith(ctx, "", args...)
 }
 
-// runWith is run for the few calls that need more; see runCommand.
-func (m *msbVM) runWith(ctx context.Context, stdin string, showTo io.Writer, args ...string) (string, error) {
+// runWith is run for a call that is given something to read.
+func (m *msbVM) runWith(ctx context.Context, stdin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, m.bin, args...)
 	cmd.Env = append(os.Environ(), "MSB_HOME="+m.home)
-	return runCommand(cmd, strings.NewReader(stdin), showTo)
+	return runCommand(cmd, strings.NewReader(stdin))
 }
 
-func imageGroup(tag string) string { return "pouch-base-" + tag }
-
-func (m *msbVM) snapshotGroups(ctx context.Context) (map[string]int, error) {
-	out, err := m.run(ctx, "snapshot", "list", "--format", "json")
-	if err != nil {
-		return nil, err
-	}
-	var groups []struct {
-		Name  string `json:"name"`
-		Count int    `json:"count"`
-	}
-	if err := json.Unmarshal([]byte(out), &groups); err != nil {
-		return nil, fmt.Errorf("reading msb snapshot list: %w", err)
-	}
-	counts := map[string]int{}
-	for _, g := range groups {
-		counts[g.Name] = g.Count
-	}
-	return counts, nil
+func (m *msbVM) HasImage(ctx context.Context, image string) (bool, error) {
+	// This also fails for other reasons, which DownloadImage will then report.
+	_, err := m.run(ctx, "image", "inspect", image)
+	return err == nil, ctx.Err()
 }
 
-func (m *msbVM) HasImage(ctx context.Context, tag string) (bool, error) {
-	groups, err := m.snapshotGroups(ctx)
-	return groups[imageGroup(tag)] > 0, err
+func (m *msbVM) DownloadImage(ctx context.Context, image string) error {
+	// Deletes images that no box was made from.
+	if _, err := m.run(ctx, "image", "prune", "--yes", "--quiet"); err != nil {
+		return err
+	}
+	_, err := m.run(ctx, "pull", image, "--materialize", "flat", "--quiet")
+	return err
 }
 
-func (m *msbVM) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
+func (m *msbVM) Create(ctx context.Context, spec Spec, image string) error {
 	// A flat disk (rather than layers) is what lets Docker work inside.
-	// 1 GB is enough for the setup script.
-	_, err := m.run(ctx, "create", baseImage, "--name", builderName, "--replace",
-		"--memory", "1G", "--root-disk", fmt.Sprintf("flat:%dG", ImageDiskGB), "--quiet")
-	if err != nil {
-		return err
-	}
-	// Remove the builder whatever happens. WithoutCancel: the cleanup must
-	// still run when the build was cancelled (Ctrl-C), which would
-	// otherwise stop this msb call too.
-	defer m.run(context.WithoutCancel(ctx), "remove", "--force", builderName)
-
-	unpack := "mkdir -p /opt/pouch-image && tar -x -C /opt/pouch-image"
-	if _, err := m.runWith(ctx, string(archive), nil, "exec", builderName, "--", "sh", "-c", unpack); err != nil {
-		return err
-	}
-	if _, err := m.runWith(ctx, "", log, "exec", builderName, "--", "bash", "/opt/pouch-image/setup.sh"); err != nil {
-		return errors.New("the box setup script (image/setup.sh) failed")
-	}
-	if _, err := m.run(ctx, "stop", builderName); err != nil {
-		return err
-	}
-	m.removeGroup(ctx, imageGroup(tag)) // left behind if an earlier attempt crashed
-	_, err = m.run(ctx, "snapshot", "create", imageGroup(tag), "--sandbox", builderName, "--name", "base", "--quiet")
-	if err != nil {
-		return err
-	}
-	// Boxes are full copies of the image, so images from older versions of
-	// the setup script are no longer needed by anything.
-	if groups, err := m.snapshotGroups(ctx); err == nil {
-		for name := range groups {
-			if strings.HasPrefix(name, "pouch-base-") && name != imageGroup(tag) {
-				m.run(ctx, "snapshot", "remove", "--all", "--quiet", name)
-			}
-		}
-	}
-	return nil
+	return m.create(ctx, spec, image, "--pull", "never", "--root-disk", fmt.Sprintf("flat:%dG", spec.DiskGB))
 }
 
 // createFrom makes a box out of a snapshot group. checkpoint names the
 // snapshot inside the group; it is empty for an imported group, which
 // has only one.
 func (m *msbVM) createFrom(ctx context.Context, group, checkpoint string, spec Spec) error {
+	from := []string{"--from-snapshot", group, "--root-disk", fmt.Sprintf("%dG", spec.DiskGB)}
+	if checkpoint != "" {
+		from = append(from, "--checkpoint", checkpoint)
+	}
+	return m.create(ctx, spec, from...)
+}
+
+// create makes and starts a box. from says what its disk starts as.
+func (m *msbVM) create(ctx context.Context, spec Spec, from ...string) error {
 	port, err := freePort()
 	if err != nil {
 		return err
 	}
-	args := []string{"create", "--from-snapshot", group,
+	_, err = m.run(ctx, append([]string{"create",
 		"--name", spec.Name,
 		"--hostname", spec.Name,
 		// Hand over to the box's own systemd, which starts sshd, Docker and
@@ -162,18 +120,9 @@ func (m *msbVM) createFrom(ctx context.Context, group, checkpoint string, spec S
 		"--init", "auto",
 		"--cpus", fmt.Sprint(spec.CPUs),
 		"--memory", fmt.Sprintf("%dG", spec.MemoryGB),
-		"--root-disk", fmt.Sprintf("%dG", spec.DiskGB),
 		"--port", sshPortMapping(port),
-		"--quiet"}
-	if checkpoint != "" {
-		args = append(args, "--checkpoint", checkpoint)
-	}
-	_, err = m.run(ctx, args...)
+		"--quiet"}, from...)...)
 	return err
-}
-
-func (m *msbVM) Create(ctx context.Context, spec Spec, imageTag string) error {
-	return m.createFrom(ctx, imageGroup(imageTag), "base", spec)
 }
 
 // tempGroup names a snapshot that exists only for the length of one call.
@@ -358,5 +307,5 @@ func (m *msbVM) Exec(ctx context.Context, name, stdin string, command ...string)
 	// tampered with to hang must not hang the server too.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return m.runWith(ctx, stdin, nil, append([]string{"exec", name, "--"}, command...)...)
+	return m.runWith(ctx, stdin, append([]string{"exec", name, "--"}, command...)...)
 }

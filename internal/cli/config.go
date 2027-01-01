@@ -40,8 +40,8 @@ type config struct {
 	SkipSettings           []string `json:"skip_settings,omitempty"`
 	SkipSettingsInNewBoxes bool     `json:"skip_settings_in_new_boxes,omitempty"`
 
-	// How big boxes on this computer are, and what kind: values for the names
-	// in boxSettings, and for POUCH_VM.
+	// Boxes on this computer: values for POUCH_VM, POUCH_BOX_IMAGE and the
+	// names in boxSizes.
 	BoxSettings map[string]string `json:"box_settings,omitempty"`
 }
 
@@ -141,10 +141,10 @@ func writeFile(path string, content []byte) error {
 	return err
 }
 
-// boxSettings are what "pouch config" asks about boxes on this computer.
-// They are the settings a server has, under the same names. There they are
+// boxSizes are what "pouch config" asks about how big boxes on this computer
+// are. They are the settings a server has, under the same names. There they are
 // environment variables, and one that is set wins here too.
-var boxSettings = []struct{ name, question, usual string }{
+var boxSizes = []struct{ name, question, usual string }{
 	{"POUCH_BOX_CPUS", "CPUs for each box", "2"},
 	{"POUCH_BOX_MEMORY_GB", "Most memory a box may use, in GB", "2"},
 	{"POUCH_BOX_DISK_GB", "Most disk a new box may use, in GB", "20"},
@@ -170,11 +170,11 @@ func (cfg config) useBoxSettings() {
 func configCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "config",
-		Short: "Choose what boxes are, how big, and what is copied into them",
+		Short: "Choose what boxes are, how big, and what goes into them",
 		Long: "Shows what is chosen now, and asks which of it to change: whether boxes\n" +
 			"on this computer are containers or virtual machines, how big they may\n" +
-			"get, and which of your settings are copied into boxes. A server has its\n" +
-			"own settings for the first two.",
+			"get, what new ones start as, and which of your settings are copied into\n" +
+			"boxes. A server has its own settings for all but the last.",
 		Args:    argCount(0, 0),
 		GroupID: "boxes",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -192,7 +192,7 @@ func configCommand() *cobra.Command {
 			}
 			kind, hasBoxes := server.LocalVM(cfg.BoxSettings["POUCH_VM"])
 			var sizes []any
-			for _, setting := range boxSettings {
+			for _, setting := range boxSizes {
 				sizes = append(sizes, cmp.Or(cfg.BoxSettings[setting.name], setting.usual))
 			}
 			copied := fmt.Sprintf("%d of %d settings", len(settingNames())-len(cfg.SkipSettings), len(settingNames()))
@@ -206,6 +206,7 @@ func configCommand() *cobra.Command {
 			err = huh.NewSelect[string]().Title("What do you want to change?").Options(
 				huh.NewOption("What boxes here are    "+cmp.Or(kindNames[kind], kind), "kind"),
 				huh.NewOption("How big they may get   "+fmt.Sprintf("%s CPUs, %s GB memory, %s GB disk", sizes...), "sizes"),
+				huh.NewOption("What new ones start as "+cmp.Or(cfg.BoxSettings["POUCH_BOX_IMAGE"], server.DefaultBoxImage), "image"),
 				huh.NewOption("What is copied in      "+copied, "copied"),
 			).Value(&change).Run()
 			if err != nil {
@@ -219,6 +220,8 @@ func configCommand() *cobra.Command {
 				err = chooseKind(&cfg, kind)
 			case "sizes":
 				err = chooseSizes(&cfg)
+			case "image":
+				err = chooseImage(&cfg)
 			case "copied":
 				err = chooseCopied(&cfg)
 			}
@@ -254,15 +257,15 @@ func chooseKind(cfg *config, kind string) error {
 }
 
 func chooseSizes(cfg *config) error {
-	answers := make([]string, len(boxSettings))
+	answers := make([]string, len(boxSizes))
 	var questions []huh.Field
-	for i, setting := range boxSettings {
+	for i, setting := range boxSizes {
 		answers[i] = cfg.BoxSettings[setting.name]
 		questions = append(questions, huh.NewInput().Title(setting.question).
 			Placeholder(setting.usual).Value(&answers[i]).
 			Validate(func(value string) error {
 				// Check this answer alone, whatever the others are.
-				for _, s := range boxSettings {
+				for _, s := range boxSizes {
 					os.Unsetenv(s.name)
 				}
 				os.Setenv(setting.name, value)
@@ -270,9 +273,18 @@ func chooseSizes(cfg *config) error {
 			}))
 	}
 	err := huh.NewForm(huh.NewGroup(questions...).Description("Leave one empty for the usual size.")).Run()
-	for i, setting := range boxSettings {
+	for i, setting := range boxSizes {
 		cfg.BoxSettings[setting.name] = answers[i]
 	}
+	return err
+}
+
+func chooseImage(cfg *config) error {
+	image := cfg.BoxSettings["POUCH_BOX_IMAGE"]
+	err := huh.NewInput().Title("Which image should new boxes start as?").
+		Description("One of your own, made from pouch's. Leave it empty for pouch's.").
+		Placeholder(server.DefaultBoxImage).Value(&image).Run()
+	cfg.BoxSettings["POUCH_BOX_IMAGE"] = strings.TrimSpace(image)
 	return err
 }
 

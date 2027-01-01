@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -92,13 +91,11 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	s, err := New(Config{
 		DataDir: t.TempDir(), URL: "http://pouch.test", AppDomain: "pouch.test",
-		VM: "fake", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
+		VM: "fake", BoxImage: "pouch-box:1", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Tests start with the box image built, as a server in use has it.
-	s.vm.BuildImage(context.Background(), s.imageTag, nil, io.Discard)
 	ts := httptest.NewServer(s)
 	t.Cleanup(func() {
 		ts.Close()
@@ -538,29 +535,29 @@ func TestLocalModeAcceptsOnlyItsOwnToken(t *testing.T) {
 	}
 }
 
-// brokenBuild is a VM whose image build fails the first time, the way a
-// network that drops out half-way makes a real one fail.
-type brokenBuild struct {
+// brokenDownload is a VM whose image download fails the first time, as when
+// the network drops out half-way.
+type brokenDownload struct {
 	vm.VM
 	failed bool
 }
 
-func (b *brokenBuild) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
+func (b *brokenDownload) DownloadImage(ctx context.Context, image string) error {
 	if !b.failed {
 		b.failed = true
 		return errors.New("the network went away")
 	}
-	return b.VM.BuildImage(ctx, tag, archive, log)
+	return b.VM.DownloadImage(ctx, image)
 }
 
-func TestFailedImageBuildIsTriedAgain(t *testing.T) {
+func TestFailedImageDownloadIsTriedAgain(t *testing.T) {
 	ts := newTestServer(t)
-	ts.vm = &brokenBuild{VM: vm.NewFake()} // a VM tool with no image yet
+	ts.vm = &brokenDownload{VM: vm.NewFake()}
 	_, c := ts.signIn("ada", api.Member)
 	ctx := context.Background()
 
 	if err := c.NewBox(ctx, "shop"); err == nil || !strings.Contains(err.Error(), "network") {
-		t.Fatalf("a failed build said %v, want the reason", err)
+		t.Fatalf("a failed download said %v, want the reason", err)
 	}
 	if err := c.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("asking again: %v", err)
@@ -573,7 +570,7 @@ func TestUnknownMachineIsLeftAlone(t *testing.T) {
 	ts := newTestServer(t)
 	ctx := context.Background()
 	_, alice := ts.signIn("alice", api.Member)
-	if err := ts.vm.Create(ctx, vm.Spec{Name: "lost"}, ts.imageTag); err != nil {
+	if err := ts.vm.Create(ctx, vm.Spec{Name: "lost"}, ts.cfg.BoxImage); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.NewBox(ctx, "lost"); err == nil {

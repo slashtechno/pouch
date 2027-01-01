@@ -63,7 +63,7 @@ func NewPodmanInDocker(ctx context.Context) (VM, error) {
 		build := exec.CommandContext(ctx, "docker", "build", "--target", "podman", "--tag", helperImage, "-")
 		// "docker build" is two programs, and both have to end.
 		build.Cancel = func() error { return syscall.Kill(-build.Process.Pid, syscall.SIGTERM) }
-		if _, err := runCommand(build, bytes.NewReader(pouch.Dockerfile), nil); err != nil {
+		if _, err := runCommand(build, bytes.NewReader(pouch.Dockerfile)); err != nil {
 			return nil, cmp.Or(ctx.Err(), err)
 		}
 		// The one of an older pouch makes way. One that is not pouch's stays, and
@@ -90,7 +90,7 @@ func NewPodmanInDocker(ctx context.Context) (VM, error) {
 }
 
 func docker(ctx context.Context, args ...string) (string, error) {
-	return runCommand(exec.CommandContext(ctx, "docker", args...), nil, nil)
+	return runCommand(exec.CommandContext(ctx, "docker", args...), nil)
 }
 
 // inHelper makes a command that runs in the container.

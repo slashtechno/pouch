@@ -39,10 +39,11 @@ type Config struct {
 	OIDCClientID     string // POUCH_OIDC_CLIENT_ID
 	OIDCClientSecret string // POUCH_OIDC_CLIENT_SECRET
 
-	BoxCPUs     int // POUCH_BOX_CPUS
-	BoxMemoryGB int // POUCH_BOX_MEMORY_GB
-	BoxDiskGB   int // POUCH_BOX_DISK_GB: only the part in use takes up space
-	MaxBoxes    int // POUCH_MAX_BOXES: per member; admins are not limited
+	BoxImage    string // POUCH_BOX_IMAGE: what new boxes start as; see image.go
+	BoxCPUs     int    // POUCH_BOX_CPUS
+	BoxMemoryGB int    // POUCH_BOX_MEMORY_GB
+	BoxDiskGB   int    // POUCH_BOX_DISK_GB: only the part in use takes up space
+	MaxBoxes    int    // POUCH_MAX_BOXES: per member; admins are not limited
 
 	// Local is set by StartLocal, never by a setting. See local.go.
 	Local bool
@@ -65,6 +66,7 @@ const SettingsHelp = "Settings are environment variables. An empty one counts as
 	"  POUCH_BOX_CPUS            CPUs per box (default 2)\n" +
 	"  POUCH_BOX_MEMORY_GB       most memory a box may use (default 2)\n" +
 	"  POUCH_BOX_DISK_GB         most disk a box may use (default 20)\n" +
+	"  POUCH_BOX_IMAGE           image that new boxes start as, instead of pouch's\n" +
 	"  POUCH_OIDC_ISSUER         with POUCH_OIDC_CLIENT_ID and POUCH_OIDC_CLIENT_SECRET:\n" +
 	"                            sign people in through an OpenID Connect provider\n" +
 	"                            instead of passwords. POUCH_ADMIN is then your\n" +
@@ -150,13 +152,14 @@ func env(name, fallback string) string {
 	return fallback
 }
 
-// CheckBoxSettings says what is wrong with the settings about how big boxes
-// are, if anything is.
+// CheckBoxSettings says what is wrong with the settings about boxes, if
+// anything is.
 func CheckBoxSettings() error { return boxSettingsFromEnv(&Config{}) }
 
-// boxSettingsFromEnv reads how big boxes are. These settings apply to a
-// server and to boxes on your own computer alike.
+// boxSettingsFromEnv reads what boxes start as and how big they are. These
+// settings apply to a server and to boxes on your own computer alike.
 func boxSettingsFromEnv(c *Config) error {
+	c.BoxImage = env("POUCH_BOX_IMAGE", DefaultBoxImage)
 	var err error
 	if c.BoxCPUs, err = envInt("POUCH_BOX_CPUS", 2); err != nil {
 		return err
@@ -167,8 +170,8 @@ func boxSettingsFromEnv(c *Config) error {
 	if c.BoxDiskGB, err = envInt("POUCH_BOX_DISK_GB", 20); err != nil {
 		return err
 	}
-	if c.BoxDiskGB < vm.ImageDiskGB {
-		return fmt.Errorf("POUCH_BOX_DISK_GB must be at least %d", vm.ImageDiskGB)
+	if c.BoxDiskGB < vm.MinDiskGB {
+		return fmt.Errorf("POUCH_BOX_DISK_GB must be at least %d", vm.MinDiskGB)
 	}
 	return nil
 }

@@ -20,7 +20,6 @@ package vm
 //	docker exec pouch-boxes podman ps       (on your own computer)
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +28,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -38,14 +36,13 @@ type podmanVM struct {
 	inDocker bool // whether pouch is outside the container; see docker.go
 }
 
-// boxesDir is a volume. Besides the boxes it has names that start with a dot,
-// which a box's cannot: images, and boxes still being made.
+// boxesDir is a volume. Besides the boxes it has boxes still being made, whose
+// names start with a dot, which a finished one's cannot.
 const boxesDir = "/boxes"
 
-func boxDir(name string) string   { return filepath.Join(boxesDir, name) }
-func boxRoot(name string) string  { return filepath.Join(boxesDir, name, "root") }
-func boxDisk(name string) string  { return filepath.Join(boxesDir, name, "disk") }
-func imageName(tag string) string { return ".image-" + tag }
+func boxDir(name string) string  { return filepath.Join(boxesDir, name) }
+func boxRoot(name string) string { return filepath.Join(boxesDir, name, "root") }
+func boxDisk(name string) string { return filepath.Join(boxesDir, name, "disk") }
 
 // containerName is what Podman calls a box. It has a prefix because Podman,
 // asked for "cafe", may answer with a container whose ID starts with cafe,
@@ -76,63 +73,47 @@ func (p *podmanVM) command(ctx context.Context, program string, args ...string) 
 
 // run runs a program and returns what it printed.
 func (p *podmanVM) run(ctx context.Context, program string, args ...string) (string, error) {
-	return runCommand(p.command(ctx, program, args...), nil, nil)
+	return runCommand(p.command(ctx, program, args...), nil)
 }
 
-// folders lists what is in boxesDir: boxes, images and boxes being made.
+// folders lists what is in boxesDir: boxes, and boxes being made.
 func (p *podmanVM) folders(ctx context.Context) ([]string, error) {
 	names, err := p.run(ctx, "ls", "--almost-all", boxesDir)
 	return strings.Fields(names), err
 }
 
-func (p *podmanVM) HasImage(ctx context.Context, tag string) (bool, error) {
-	folders, err := p.folders(ctx)
-	return slices.Contains(folders, imageName(tag)), err
+func (p *podmanVM) HasImage(ctx context.Context, image string) (bool, error) {
+	// This also fails for other reasons, which DownloadImage will then report.
+	_, err := p.run(ctx, "podman", "image", "exists", image)
+	return err == nil, ctx.Err()
 }
 
-func (p *podmanVM) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
-	_, err := p.run(ctx, "podman", "run", "--detach", "--replace", "--pull=newer", "--name", builderName,
-		"docker.io/library/"+baseImage, "sleep", "infinity")
+func (p *podmanVM) DownloadImage(ctx context.Context, image string) error {
+	// Podman leaves these behind when a download is cut off.
+	p.run(ctx, "find", "/var/tmp", "-maxdepth", "1", "-name", "container_images_*", "-exec", "rm", "-r", "{}", "+")
+	// Boxes are full copies of their image, so the versions of it that are here
+	// now, under other tags, are not needed once the new one is.
+	anyTag := image
+	if colon := strings.LastIndex(image, ":"); colon > strings.LastIndex(image, "/") {
+		anyTag = image[:colon]
+	}
+	older, err := p.run(ctx, "podman", "images", "--format", "{{.Repository}}:{{.Tag}}", anyTag)
 	if err != nil {
 		return err
 	}
-	// WithoutCancel: remove it even if the build was cancelled.
-	defer p.run(context.WithoutCancel(ctx), "podman", "rm", "--force", "--time", "0", builderName)
-
-	unpack := p.command(ctx, "podman", "exec", "--interactive", builderName,
-		"sh", "-c", "mkdir -p /opt/pouch-image && tar -x -C /opt/pouch-image")
-	if _, err := runCommand(unpack, bytes.NewReader(archive), nil); err != nil {
+	if _, err := p.run(ctx, "podman", "pull", "--quiet", image); err != nil {
 		return err
 	}
-	setUp := p.command(ctx, "podman", "exec", builderName, "bash", "/opt/pouch-image/setup.sh")
-	if _, err := runCommand(setUp, nil, log); err != nil {
-		return errors.New("the box setup script (image/setup.sh) failed")
+	for _, name := range strings.Fields(older) {
+		p.run(ctx, "podman", "rmi", name)
 	}
-	disk, err := p.run(ctx, "podman", "mount", builderName)
-	if err != nil {
-		return err
-	}
-	half := ".new-.image"                 // no box has a dot in its name
-	p.run(ctx, "rm", "-rf", boxDir(half)) // left behind if an earlier attempt was cut off
-	defer p.run(context.WithoutCancel(ctx), "rm", "-rf", boxDir(half))
-	if _, err := p.run(ctx, "cp", "--archive", strings.TrimSpace(disk), boxDir(half)); err != nil {
-		return err
-	}
-	if err := p.finish(ctx, half, imageName(tag)); err != nil {
-		return err
-	}
-	// Boxes are full copies of the image, so nothing needs the older ones.
-	folders, _ := p.folders(ctx)
-	for _, name := range folders {
-		if strings.HasPrefix(name, imageName("")) && name != imageName(tag) {
-			p.run(ctx, "rm", "-r", boxDir(name))
-		}
-	}
-	return nil
+	// Written to the disk for real, in case the power goes next.
+	_, err = p.run(ctx, "sync", "--file-system", "/var/lib/containers")
+	return err
 }
 
 // finish gives a folder its name once everything is in it, so that one that was
-// cut off half-way is never taken for a box or an image.
+// cut off half-way is never taken for a box.
 func (p *podmanVM) finish(ctx context.Context, half, name string) error {
 	// Written to the disk for real, in case the power goes next.
 	if _, err := p.run(ctx, "sync", "--file-system", boxDir(half)); err != nil {
@@ -165,7 +146,7 @@ func (p *podmanVM) makeBox(ctx context.Context, spec Spec, stdin io.Reader, prog
 		return err
 	}
 	fill := p.command(ctx, program, append(args, boxRoot(half))...)
-	if _, err := runCommand(fill, stdin, nil); err != nil {
+	if _, err := runCommand(fill, stdin); err != nil {
 		return err
 	}
 	p.unmount(ctx, half)
@@ -189,8 +170,13 @@ func (p *podmanVM) unmount(ctx context.Context, name string) {
 	p.run(context.WithoutCancel(ctx), "umount", "--all-targets", boxRoot(name))
 }
 
-func (p *podmanVM) Create(ctx context.Context, spec Spec, imageTag string) error {
-	if err := p.makeBox(ctx, spec, nil, "cp", "--archive", boxDir(imageName(imageTag))+"/."); err != nil {
+func (p *podmanVM) Create(ctx context.Context, spec Spec, image string) error {
+	files, err := p.run(ctx, "podman", "image", "mount", image)
+	if err != nil {
+		return err
+	}
+	defer p.run(context.WithoutCancel(ctx), "podman", "image", "unmount", image)
+	if err := p.makeBox(ctx, spec, nil, "cp", "--archive", strings.TrimSpace(files)+"/."); err != nil {
 		return err
 	}
 	return p.Start(ctx, spec)
@@ -225,7 +211,7 @@ func (p *podmanVM) Export(ctx context.Context, name, path string) error {
 	// far bigger than the box's disk, would be written out in full.
 	tar := p.command(ctx, "tar", append(tarOptions, "--create", "--sparse", "--directory", boxRoot(name), ".")...)
 	tar.Stdout = file
-	_, err = runCommand(tar, nil, nil)
+	_, err = runCommand(tar, nil)
 	return err
 }
 
@@ -329,5 +315,5 @@ func (p *podmanVM) Exec(ctx context.Context, name, stdin string, command ...stri
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	args := append([]string{"exec", "--interactive", containerName(name)}, command...)
-	return runCommand(p.command(ctx, "podman", args...), strings.NewReader(stdin), nil)
+	return runCommand(p.command(ctx, "podman", args...), strings.NewReader(stdin))
 }

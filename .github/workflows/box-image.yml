@@ -1,0 +1,59 @@
+name: Box image
+
+# Publishes what new boxes start as, under the name in internal/server/image.go:
+# when something in the image folder changes, and every month for newer packages.
+on:
+  push:
+    branches: [main]
+    paths: ["image/**", "internal/server/image.go", ".github/workflows/box-image.yml"]
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: box-image
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # Each image is built on its own kind of computer, as imitating one is slow.
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          image=$(grep -o 'ghcr.io/slashtechno/pouch-box:[0-9]*' internal/server/image.go)
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build --provenance=false --tag "$image-${{ matrix.arch }}" \
+            --label org.opencontainers.image.source=https://github.com/slashtechno/pouch image
+          docker push "$image-${{ matrix.arch }}"
+
+  # One name for both, so that each computer gets the right one.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSIONS: /users/slashtechno/packages/container/pouch-box/versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          image=$(grep -o 'ghcr.io/slashtechno/pouch-box:[0-9]*' internal/server/image.go)
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
+      # Numbers that were ever published stay, as older pouches and people's own
+      # images use them. What goes is what a later build of a number replaced.
+      - name: Delete old images
+        run: |
+          gh api "$VERSIONS?per_page=100" --jq 'sort_by(.created_at) | reverse | .[15:][] | select(.metadata.container.tags == []) | .id' |
+            xargs -I{} gh api --method DELETE "$VERSIONS/{}"

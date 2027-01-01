@@ -3,7 +3,6 @@ package vm
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"net"
 	"os"
@@ -24,16 +23,16 @@ func NewFake() VM {
 	return &fakeVM{boxes: map[string]bool{}, images: map[string]bool{}}
 }
 
-func (f *fakeVM) HasImage(ctx context.Context, tag string) (bool, error) {
+func (f *fakeVM) HasImage(ctx context.Context, image string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.images[tag], nil
+	return f.images[image], nil
 }
 
-func (f *fakeVM) BuildImage(ctx context.Context, tag string, archive []byte, log io.Writer) error {
+func (f *fakeVM) DownloadImage(ctx context.Context, image string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.images[tag] = true
+	f.images[image] = true
 	return nil
 }
 
@@ -57,7 +56,7 @@ func (f *fakeVM) set(name string, running bool) error {
 	return nil
 }
 
-func (f *fakeVM) Create(ctx context.Context, spec Spec, imageTag string) error {
+func (f *fakeVM) Create(ctx context.Context, spec Spec, image string) error {
 	return f.add(spec.Name)
 }
 

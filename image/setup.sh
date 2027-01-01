@@ -1,10 +1,9 @@
 #!/bin/bash
 # Turns a plain Debian 13 machine into a pouch box.
 #
-# pouch copies this folder to /opt/pouch-image in a fresh machine, runs
-# this script there as root, and snapshots the result. Every new box starts
-# from that snapshot. Change anything in this folder and the next
-# "pouch new" builds a new snapshot. Existing boxes are not changed.
+# The Dockerfile beside this file runs it as root, with this folder at
+# /opt/pouch-image. Every new box starts as a copy of the result. Existing boxes
+# are not changed.
 set -e
 export DEBIAN_FRONTEND=noninteractive
 files=/opt/pouch-image/files
@@ -68,8 +67,6 @@ sudo --login --user dev bash /opt/pouch-image/dev-tools.sh
 
 echo "==> The box command and background processes"
 cp $files/box /usr/local/bin/box
-# Files carried inside the pouch program arrive without their "may be run"
-# mark, so every script gets it here.
 chmod +x /usr/local/bin/box
 cp $files/pitchfork.service /etc/systemd/system/pitchfork.service
 
