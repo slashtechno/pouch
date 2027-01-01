@@ -105,6 +105,8 @@ For a domain of your own, point it at the server in DNS. Then an admin can run
 
 ## Other people
 
+Run these on your own computer, signed in as an admin:
+
 ```sh
 pouch user add alice        # prints a link to send her
 pouch user ls
