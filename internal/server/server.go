@@ -29,7 +29,8 @@ import (
 
 type Server struct {
 	cfg   Config
-	url   *url.URL // cfg.URL, parsed
+	url   *url.URL          // cfg.URL, parsed
+	urls  map[string]string // every address of this server, by hostname
 	store *store.Store
 	vm    vm.VM
 	mux   *http.ServeMux // pouch's own pages and API
@@ -104,6 +105,14 @@ func New(cfg Config) (*Server, error) {
 
 	if s.url, err = url.Parse(cfg.URL); err != nil {
 		return nil, err
+	}
+	s.urls = map[string]string{s.url.Hostname(): cfg.URL}
+	for _, address := range cfg.OtherURLs {
+		other, err := url.Parse(address)
+		if err != nil {
+			return nil, err
+		}
+		s.urls[other.Hostname()] = address
 	}
 	if s.store, err = store.Open(filepath.Join(cfg.DataDir, "pouch.db")); err != nil {
 		return nil, fmt.Errorf("opening the database: %w", err)
@@ -245,11 +254,18 @@ func (s *Server) appHostname(name string) string {
 
 // appLabel is the opposite of appHostname: the name that gives this
 // hostname. ok is false for a hostname outside the app domain, and for the
-// server's own, which is inside it when POUCH_APP_DOMAIN is a parent of
-// the server's hostname.
+// server's own, which are inside it when POUCH_APP_DOMAIN is a parent of
+// them.
 func (s *Server) appLabel(host string) (label string, ok bool) {
 	label, ok = strings.CutSuffix(host, "."+s.cfg.AppDomain)
-	return label, ok && label != "" && host != s.url.Hostname()
+	return label, ok && label != "" && s.urls[host] == ""
+}
+
+// urlFor is the server's address that this request came to, so that a
+// visitor stays on the one they can reach. For any other hostname it is the
+// main address: the Host header is whatever the visitor says it is.
+func (s *Server) urlFor(r *http.Request) string {
+	return cmp.Or(s.urls[hostOnly(r.Host)], s.cfg.URL)
 }
 
 // finishRequests stops taking new requests and gives those in progress,

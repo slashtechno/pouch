@@ -82,6 +82,19 @@ Cloudflare's free certificate covers `*.example.dev` but not
 `shop.example.dev` instead. Point `*.example.dev` at pouch, or add a hostname for
 each app as you expose it.
 
+### More than one address
+
+A server can have several addresses, such as one on your private network and one on
+the internet. List them in `.env`, the main one first:
+
+```sh
+POUCH_URL=https://pouch.home.example.dev,https://pouch.example.dev
+```
+
+`pouch login` and the web page work at each. Apps, signing in to private apps, and
+invite links use the main one. An identity provider needs the `/oidc/callback`
+address of each, and people have to be able to reach the provider too.
+
 ## Apps
 
 ```sh

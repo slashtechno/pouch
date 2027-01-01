@@ -214,7 +214,7 @@ func (s *Server) removePouchSecrets(r *http.Request) {
 // at the server and make it request certificates without end.
 func (s *Server) handleTLSCheck(w http.ResponseWriter, r *http.Request) {
 	domain := r.URL.Query().Get("domain")
-	if domain == s.url.Hostname() {
+	if s.urls[domain] != "" {
 		return
 	}
 	if _, err := s.store.AppByHostname(domain); err == nil {

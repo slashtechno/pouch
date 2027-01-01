@@ -63,7 +63,7 @@ func (s *Server) signedIn(operation func(http.ResponseWriter, *http.Request, sto
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := s.userFromBearer(r)
 		if !ok {
-			writeError(w, refuse(http.StatusUnauthorized, "this computer's sign-in to %s no longer works; sign in again with: pouch login %s", s.cfg.URL, s.cfg.URL))
+			writeError(w, refuse(http.StatusUnauthorized, "this computer's sign-in to %s no longer works; sign in again with: pouch login %s", s.urlFor(r), s.urlFor(r)))
 			return
 		}
 		operation(w, r, u)
@@ -199,7 +199,7 @@ func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	start, err := s.startCLILogin(in.Label)
+	start, err := s.startCLILogin(s.urlFor(r), in.Label)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -353,7 +353,9 @@ func tidyCLICode(typed string) string {
 	return code[:4] + "-" + code[4:]
 }
 
-func (s *Server) startCLILogin(label string) (api.LoginStart, error) {
+// startCLILogin begins a sign-in to be approved in a browser at address,
+// which is one of the server's own.
+func (s *Server) startCLILogin(address, label string) (api.LoginStart, error) {
 	if label == "" {
 		label = "a computer"
 	}
@@ -373,7 +375,7 @@ func (s *Server) startCLILogin(label string) (api.LoginStart, error) {
 		Secret:  "pouch_login_" + randomHex(),
 		Expires: time.Now().Add(cliLoginLife),
 	}
-	start.URL = s.cfg.URL + "/activate?code=" + start.Code
+	start.URL = address + "/activate?code=" + start.Code
 	err = s.store.AddCLILogin(hashSecret(start.Secret), start.Code, label, start.Expires)
 	return start, err
 }

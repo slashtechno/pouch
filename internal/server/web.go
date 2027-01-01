@@ -20,12 +20,9 @@ import (
 //go:embed web/pages.html web/water.css
 var webFiles embed.FS
 
-var pages = template.Must(template.ParseFS(webFiles, "web/pages.html"))
+var pages = template.Must(template.ParseFS(webFiles, "web/pages.html", "web/water.css"))
 
 func (s *Server) registerPages() {
-	s.mux.HandleFunc("GET /water.css", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, webFiles, "web/water.css")
-	})
 	s.mux.HandleFunc("GET /tls-check", s.handleTLSCheck) // asked by Caddy; see proxy.go
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("POST /logout", s.pageLogout)
@@ -73,7 +70,6 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data pag
 	// lay an invisible "approve" button under something worth clicking.
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.WriteHeader(status)
-	data.ServerURL = s.cfg.URL
 	if issuer, err := url.Parse(s.cfg.OIDCIssuer); err == nil && s.usesOIDC() {
 		data.Provider = issuer.Host
 	}
@@ -117,9 +113,9 @@ func (s *Server) afterSignIn(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
 	// Sign-in cookies, and the way back from an identity provider, belong
-	// to the address in POUCH_URL. Someone who typed another address that
+	// to the addresses in POUCH_URL. Someone who typed another address that
 	// reaches this server would sign in and seem to get nowhere.
-	if hostOnly(r.Host) != s.url.Hostname() {
+	if s.urls[hostOnly(r.Host)] == "" {
 		http.Redirect(w, r, s.cfg.URL, http.StatusFound)
 		return
 	}
@@ -146,6 +142,7 @@ func (s *Server) renderHome(w http.ResponseWriter, r *http.Request, u store.User
 	}
 	data.Title, data.User = "Your boxes", toAPIUser(u)
 	data.Boxes, data.Computers = boxes, computers
+	data.ServerURL = s.urlFor(r)
 	s.render(w, http.StatusOK, "home", data)
 }
 

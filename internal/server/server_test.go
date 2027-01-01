@@ -23,6 +23,42 @@ import (
 	"github.com/slashtechno/pouch/internal/vm"
 )
 
+// A server with two addresses keeps each visitor on the one they came to,
+// and believes no address it was not told about.
+func TestTwoAddresses(t *testing.T) {
+	t.Setenv("POUCH_URL", "https://pouch.home.test, https://Pouch.test/")
+	t.Setenv("POUCH_DATA", t.TempDir())
+	t.Setenv("POUCH_VM", "fake")
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.store.Close()
+
+	for host, want := range map[string]string{
+		"pouch.home.test": "https://pouch.home.test/activate",
+		"pouch.test":      "https://pouch.test/activate",
+		"evil.test":       "https://pouch.home.test/activate",
+	} {
+		r := httptest.NewRequest("POST", "/api/login/start", strings.NewReader("{}"))
+		r.Host = host
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("signing in at %s: got %s, want a link to %s", host, w.Body, want)
+		}
+	}
+
+	t.Setenv("POUCH_URL", "https://pouch.home.test,http://pouch.test")
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Error("https and http addresses were accepted together")
+	}
+}
+
 // Switching between virtual machines and containers must not lose track of
 // the disks of boxes that are already there.
 func TestSwitchingWaitsForOldBoxes(t *testing.T) {

@@ -14,7 +14,6 @@ package server
 // people choose or change their own.
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -35,8 +34,8 @@ func (s *Server) usesOIDC() bool { return s.cfg.OIDCIssuer != "" }
 // oidcSetup asks the provider where its pages are. It asks each time
 // someone signs in, which is rare, so that pouch can start while the
 // provider is down and needs nothing refreshed.
-func (s *Server) oidcSetup(ctx context.Context) (*oidc.Provider, oauth2.Config, error) {
-	provider, err := oidc.NewProvider(ctx, s.cfg.OIDCIssuer)
+func (s *Server) oidcSetup(r *http.Request) (*oidc.Provider, oauth2.Config, error) {
+	provider, err := oidc.NewProvider(r.Context(), s.cfg.OIDCIssuer)
 	if err != nil {
 		return nil, oauth2.Config{}, err
 	}
@@ -44,7 +43,7 @@ func (s *Server) oidcSetup(ctx context.Context) (*oidc.Provider, oauth2.Config, 
 		ClientID:     s.cfg.OIDCClientID,
 		ClientSecret: s.cfg.OIDCClientSecret,
 		Endpoint:     provider.Endpoint(),
-		RedirectURL:  s.cfg.URL + "/oidc/callback",
+		RedirectURL:  s.urlFor(r) + "/oidc/callback",
 		Scopes:       []string{oidc.ScopeOpenID, "profile"},
 	}, nil
 }
@@ -59,7 +58,7 @@ func (s *Server) oidcNotWorking(w http.ResponseWriter, err error) {
 
 // pageOIDCStart sends the browser to the provider to sign in.
 func (s *Server) pageOIDCStart(w http.ResponseWriter, r *http.Request) {
-	_, config, err := s.oidcSetup(r.Context())
+	_, config, err := s.oidcSetup(r)
 	if err != nil {
 		s.oidcNotWorking(w, err)
 		return
@@ -88,7 +87,7 @@ func (s *Server) pageOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider, config, err := s.oidcSetup(r.Context())
+	provider, config, err := s.oidcSetup(r)
 	if err != nil {
 		s.oidcNotWorking(w, err)
 		return

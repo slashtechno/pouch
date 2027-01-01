@@ -99,7 +99,7 @@ func (s *Server) checkApp(u store.User, hostname string, b store.Box, in api.Exp
 	if !hostnamePattern.MatchString(hostname) || len(hostname) > 253 {
 		return refuse(http.StatusUnprocessableEntity, "that is not a usable web address: %s. Names use lowercase letters, digits and dashes", hostname)
 	}
-	if hostname == s.url.Hostname() {
+	if s.urls[hostname] != "" {
 		return refuse(http.StatusUnprocessableEntity, "the address %s is the pouch server itself", hostname)
 	}
 

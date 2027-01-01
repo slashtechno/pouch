@@ -12,8 +12,9 @@ which styles plain HTML elements, so pages need no classes.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · pouch</title>
-{{/* In full, because some of these pages are shown at an app's address. */}}
-<link rel="stylesheet" href="{{.ServerURL}}/water.css">
+{{/* Inside the page, because some pages are shown at an app's address, where
+     /water.css would be the app's. */}}
+<style>{{template "water.css"}}</style>
 </head>
 <body>
 {{end}}
