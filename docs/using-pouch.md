@@ -161,26 +161,30 @@ New boxes start as a copy of an image that pouch downloads. To have more in them
 make your own from it, with a `Dockerfile`:
 
 ```dockerfile
-FROM ghcr.io/slashtechno/pouch-box:1
+FROM ghcr.io/slashtechno/pouch-box:latest
 RUN apt-get update && apt-get install -y ffmpeg
 ```
 
 ```sh
-docker build --tag ghcr.io/you/my-box:1 --push .
+docker build --pull --tag ghcr.io/you/my-box --push .
 ```
 
 For a server with another kind of processor than your computer, add
 `--platform linux/amd64` (Intel and AMD) or `linux/arm64` (ARM).
 
 Then name it in `pouch config`, or on a server with `POUCH_BOX_IMAGE`. Anyone must be
-able to download it. pouch downloads an image once, so give it a new number
-whenever you change it. Boxes you already have stay as they are.
+able to download it. To change it, or to get what is new in pouch's, run the same
+command again.
+
+`pouch new` downloads the image if there is a newer one, and makes do with the one
+it has when it cannot, such as when you are offline or it takes over five minutes.
+Boxes you already have stay as they are.
 
 An image for containers does not have to be published. Leave out `--push`, and hand
 it to pouch yourself:
 
 ```sh
-docker save ghcr.io/you/my-box:1 | docker exec -i pouch-boxes podman load
+docker save ghcr.io/you/my-box | docker exec -i pouch-boxes podman load
 ```
 
 On a server, that is `docker compose exec -T pouch podman load`.

@@ -46,9 +46,9 @@ maintain and re-architect all of it by hand. That decides most trade-offs.
 - What goes into a box is the `image/` folder: `setup.sh` and the files it
   copies. Prefer editing those to adding provisioning code in Go. Keep the
   shell plain: a list of commands a beginner can read top to bottom. GitHub
-  builds the image and pouch only downloads it, so raise the number in
-  `internal/server/image.go` with every change, and in `docs/using-pouch.md`.
-  Upgrade a server only after the "Box image" run on GitHub has passed.
+  builds the image, and pouch only downloads it. A pouch that has not been
+  upgraded gets the new image too, so it has to work with that.
+- Once an image is there, `pouch new` has to work without the network.
 - The VM tool, microsandbox, was chosen after trying it on a Mac and a
   Raspberry Pi 5: it runs inside a container given `/dev/kvm`, boots
   systemd, and its `msb` command does everything pouch needs without cgo.
@@ -123,8 +123,8 @@ go build ./... && go vet ./... && go test ./...
 POUCH_VM=fake POUCH_DATA=$(mktemp -d) go run ./cmd/pouch server run
 ```
 
-To try a change to `image/` before it is published, build it with the new number
-and load it, as "An image of your own" in `docs/using-pouch.md` describes.
+To try a change to `image/` before it is published, build it under a name
+of your own and load it, as "An image of your own" in `docs/using-pouch.md` describes.
 
 Boxes on your own computer need Docker, or microsandbox (`msb`) and either an Apple
 Silicon Mac or Linux with `/dev/kvm`. `pouch server run` can make containers only in

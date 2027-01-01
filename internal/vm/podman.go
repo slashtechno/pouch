@@ -82,34 +82,26 @@ func (p *podmanVM) folders(ctx context.Context) ([]string, error) {
 	return strings.Fields(names), err
 }
 
-func (p *podmanVM) HasImage(ctx context.Context, image string) (bool, error) {
+func (p *podmanVM) HasImage(ctx context.Context, image, digest string) (bool, error) {
 	// This also fails for other reasons, which DownloadImage will then report.
-	_, err := p.run(ctx, "podman", "image", "exists", image)
-	return err == nil, ctx.Err()
+	digests, err := p.run(ctx, "podman", "image", "inspect", "--format", "{{.RepoDigests}}", image)
+	return err == nil && strings.Contains(digests, digest), ctx.Err()
 }
 
 func (p *podmanVM) DownloadImage(ctx context.Context, image string) error {
 	// Podman leaves these behind when a download is cut off.
 	p.run(ctx, "find", "/var/tmp", "-maxdepth", "1", "-name", "container_images_*", "-exec", "rm", "-r", "{}", "+")
-	// Boxes are full copies of their image, so the versions of it that are here
-	// now, under other tags, are not needed once the new one is.
-	anyTag := image
-	if colon := strings.LastIndex(image, ":"); colon > strings.LastIndex(image, "/") {
-		anyTag = image[:colon]
-	}
-	older, err := p.run(ctx, "podman", "images", "--format", "{{.Repository}}:{{.Tag}}", anyTag)
-	if err != nil {
-		return err
-	}
 	if _, err := p.run(ctx, "podman", "pull", "--quiet", image); err != nil {
 		return err
 	}
-	for _, name := range strings.Fields(older) {
-		p.run(ctx, "podman", "rmi", name)
-	}
 	// Written to the disk for real, in case the power goes next.
-	_, err = p.run(ctx, "sync", "--file-system", "/var/lib/containers")
-	return err
+	if _, err := p.run(ctx, "sync", "--file-system", "/var/lib/containers"); err != nil {
+		return err
+	}
+	// Deletes the version that just lost its name to the new one. Boxes are full
+	// copies, so none of them needs it.
+	p.run(ctx, "podman", "image", "prune", "--force")
+	return nil
 }
 
 // finish gives a folder its name once everything is in it, so that one that was

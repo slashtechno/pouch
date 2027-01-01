@@ -1,18 +1,18 @@
 name: Box image
 
-# Publishes what new boxes start as, under the name in internal/server/image.go:
-# when something in the image folder changes, and every month for newer packages.
+# Publishes what new boxes start as, when something in the image folder changes.
 on:
   push:
     branches: [main]
-    paths: ["image/**", "internal/server/image.go", ".github/workflows/box-image.yml"]
-  schedule:
-    - cron: "0 6 1 * *"
+    paths: ["image/**", ".github/workflows/box-image.yml"]
   workflow_dispatch:
 
 concurrency:
   group: box-image
   cancel-in-progress: true
+
+env:
+  image: ghcr.io/slashtechno/pouch-box:latest
 
 permissions:
   contents: read
@@ -32,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          image=$(grep -o 'ghcr.io/slashtechno/pouch-box:[0-9]*' internal/server/image.go)
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build --provenance=false --tag "$image-${{ matrix.arch }}" \
             --label org.opencontainers.image.source=https://github.com/slashtechno/pouch image
@@ -46,13 +45,11 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       VERSIONS: /users/slashtechno/packages/container/pouch-box/versions
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          image=$(grep -o 'ghcr.io/slashtechno/pouch-box:[0-9]*' internal/server/image.go)
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
-      # Numbers that were ever published stay, as older pouches and people's own
-      # images use them. What goes is what a later build of a number replaced.
+      # What goes is what a later build replaced. The newest are kept in any case,
+      # as somebody may be downloading one.
       - name: Delete old images
         run: |
           gh api "$VERSIONS?per_page=100" --jq 'sort_by(.created_at) | reverse | .[15:][] | select(.metadata.container.tags == []) | .id' |

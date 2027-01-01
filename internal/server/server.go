@@ -347,7 +347,7 @@ func (s *Server) tidyEvery(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// lock makes work on one named thing take turns: a box, the image download,
+// lock makes work on one named thing take turns: a box, the box image,
 // or start-up. It waits until ctx ends. Call the returned function when
 // done. To lock a box, use lockBox, which also reads it again.
 //

@@ -157,7 +157,12 @@ func (s *Server) syncKeys(ctx context.Context, b store.Box) error {
 }
 
 func (s *Server) newBox(ctx context.Context, owner store.User, name string) (store.Box, error) {
-	if err := s.downloadImage(ctx); err != nil {
+	unlock, err := s.lock(ctx, imageLock)
+	if err != nil {
+		return store.Box{}, err
+	}
+	defer unlock()
+	if err := s.updateImage(ctx); err != nil {
 		return store.Box{}, err
 	}
 	return s.addBox(ctx, owner, name, func(spec vm.Spec) error {

@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -15,6 +17,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/google/go-containerregistry/pkg/crane"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
 
 	"github.com/slashtechno/pouch/internal/api"
 	"github.com/slashtechno/pouch/internal/client"
@@ -91,7 +97,7 @@ func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	s, err := New(Config{
 		DataDir: t.TempDir(), URL: "http://pouch.test", AppDomain: "pouch.test",
-		VM: "fake", BoxImage: "pouch-box:1", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
+		VM: "fake", BoxImage: "localhost:1/pouch-box", BoxCPUs: 1, BoxMemoryGB: 1, BoxDiskGB: 8, MaxBoxes: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -561,6 +567,41 @@ func TestFailedImageDownloadIsTriedAgain(t *testing.T) {
 	}
 	if err := c.NewBox(ctx, "shop"); err != nil {
 		t.Fatalf("asking again: %v", err)
+	}
+}
+
+// outdated is a VM whose image is an old version, and which cannot download.
+type outdated struct{ vm.VM }
+
+func (outdated) HasImage(ctx context.Context, image, digest string) (bool, error) {
+	return digest == "", nil
+}
+
+func (outdated) DownloadImage(ctx context.Context, image string) error {
+	return errors.New("the network went away")
+}
+
+// Once an image is here, no trouble with the network may keep people from
+// making boxes.
+func TestNewBoxesWithoutTheNetwork(t *testing.T) {
+	ts := newTestServer(t)
+	ts.vm = &outdated{VM: vm.NewFake()}
+	_, c := ts.signIn("ada", api.Member)
+	if err := c.NewBox(t.Context(), "offline"); err != nil {
+		t.Errorf("with a registry that cannot be reached: %v", err)
+	}
+
+	images := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+	defer images.Close()
+	ts.cfg.BoxImage = strings.TrimPrefix(images.URL, "http://") + "/pouch-box"
+	if err := crane.Push(empty.Image, ts.cfg.BoxImage); err != nil {
+		t.Fatal(err)
+	}
+	if ready, _ := ts.hasNewestImage(t.Context()); ready {
+		t.Error("the newer image in the registry was not noticed")
+	}
+	if err := c.NewBox(t.Context(), "cut-off"); err != nil {
+		t.Errorf("with a download that fails: %v", err)
 	}
 }
 

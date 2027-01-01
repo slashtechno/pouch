@@ -23,7 +23,7 @@ func NewFake() VM {
 	return &fakeVM{boxes: map[string]bool{}, images: map[string]bool{}}
 }
 
-func (f *fakeVM) HasImage(ctx context.Context, image string) (bool, error) {
+func (f *fakeVM) HasImage(ctx context.Context, image, digest string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.images[image], nil

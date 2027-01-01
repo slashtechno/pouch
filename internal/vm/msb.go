@@ -75,19 +75,20 @@ func (m *msbVM) runWith(ctx context.Context, stdin string, args ...string) (stri
 	return runCommand(cmd, strings.NewReader(stdin))
 }
 
-func (m *msbVM) HasImage(ctx context.Context, image string) (bool, error) {
+func (m *msbVM) HasImage(ctx context.Context, image, digest string) (bool, error) {
 	// This also fails for other reasons, which DownloadImage will then report.
-	_, err := m.run(ctx, "image", "inspect", image)
-	return err == nil, ctx.Err()
+	about, err := m.run(ctx, "image", "inspect", image, "--format", "json")
+	return err == nil && strings.Contains(about, digest), ctx.Err()
 }
 
 func (m *msbVM) DownloadImage(ctx context.Context, image string) error {
-	// Deletes images that no box was made from.
-	if _, err := m.run(ctx, "image", "prune", "--yes", "--quiet"); err != nil {
+	// Without --force, msb is content with any version that is here.
+	if _, err := m.run(ctx, "pull", image, "--force", "--materialize", "flat", "--quiet"); err != nil {
 		return err
 	}
-	_, err := m.run(ctx, "pull", image, "--materialize", "flat", "--quiet")
-	return err
+	// Deletes the version that just lost its name to the new one.
+	m.run(ctx, "image", "prune", "--dangling-only", "--yes", "--quiet")
+	return nil
 }
 
 func (m *msbVM) Create(ctx context.Context, spec Spec, image string) error {

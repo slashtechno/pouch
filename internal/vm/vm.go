@@ -24,8 +24,10 @@ type Spec struct {
 
 type VM interface {
 	// HasImage reports whether an image, named as for "docker pull", is here.
-	HasImage(ctx context.Context, image string) (bool, error)
-	// DownloadImage gets an image from its registry, and deletes older ones.
+	// digest says which version it has to be; any will do if it is empty.
+	HasImage(ctx context.Context, image, digest string) (bool, error)
+	// DownloadImage gets the newest version of an image from its registry, and
+	// then deletes the one it replaces. If it fails, that one is still here.
 	DownloadImage(ctx context.Context, image string) error
 
 	// Create makes and starts a box from an image that is here.

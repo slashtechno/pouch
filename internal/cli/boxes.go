@@ -40,14 +40,14 @@ func boxCommands() []*cobra.Command {
 				return err
 			}
 			// The server first downloads the image that boxes start from, if it is
-			// not there or an upgrade came with a newer one.
+			// not there or there is a newer one.
 			image, err := c.Image(cmd.Context())
 			if err != nil {
 				return err
 			}
 			title := "Creating " + name + "…"
 			if !image.Ready {
-				title = "Downloading what goes into a box. This happens once and may take a few minutes…"
+				title = "Downloading the newest image for boxes. This may take a few minutes…"
 			}
 			err = working(cmd.Context(), title, func(ctx context.Context) error {
 				return c.NewBox(ctx, name)

@@ -103,8 +103,8 @@ type Status struct {
 	Version string `json:"version"`
 }
 
-// Image says whether the image that new boxes start from is on the server.
-// If not, making a box downloads it first.
+// Image says whether the server has the newest image for new boxes. If not,
+// making a box downloads it first.
 type Image struct {
 	Ready bool `json:"ready"`
 }
