@@ -17,13 +17,16 @@ RUN apt-get update \
  && mkdir -p /etc/containers/containers.conf.d \
  && printf '[network]\ndefault_subnet = "10.213.0.0/16"\n' > /etc/containers/containers.conf.d/pouch.conf
 
-FROM golang:1.27 AS build
+# Runs on the computer that builds, and makes a program for the one that will run
+# it. Go does that itself, far faster than by imitating the other processor.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 # CGO off gives one self-contained file with no system libraries to match.
-RUN CGO_ENABLED=0 go build -trimpath -o /pouch ./cmd/pouch
+RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -o /pouch ./cmd/pouch
 
 # Boxes as virtual machines, for deploy/compose.vm.yaml.
 FROM debian:13-slim AS vm

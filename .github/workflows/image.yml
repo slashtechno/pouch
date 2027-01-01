@@ -1,0 +1,53 @@
+name: Image
+
+# Tests every change to the code on main, then publishes it as
+# ghcr.io/slashtechno/pouch:main, for 64-bit PCs and ARM computers such as a
+# Raspberry Pi.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+
+# A newer push stops an older run, which could otherwise finish last and publish
+# the older code.
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./... && go test ./...
+
+      # Lets this PC run the ARM image's apt-get.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/slashtechno/pouch:main
+          provenance: false # would add two more entries to the package each time
+
+      # Each push adds three entries to the package: an image for each kind of
+      # computer, and a list of the two. Keep this push's and the one before.
+      - name: Delete old images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSIONS: /users/slashtechno/packages/container/pouch/versions
+        run: |
+          gh api "$VERSIONS?per_page=100" --jq 'sort_by(.created_at) | reverse | .[6:][].id' |
+            xargs -I{} gh api --method DELETE "$VERSIONS/{}"
