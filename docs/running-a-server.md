@@ -91,9 +91,10 @@ the internet. List them in `.env`, the main one first:
 POUCH_URL=https://pouch.home.example.dev,https://pouch.example.dev
 ```
 
-`pouch login` and the web page work at each. Apps, signing in to private apps, and
-invite links use the main one. An identity provider needs the `/oidc/callback`
-address of each, and people have to be able to reach the provider too.
+`pouch login` and the web page work at each. Apps go under the main one, here
+`shop.pouch.home.example.dev`, unless you set `POUCH_APP_DOMAIN`. Invite links and
+signing in to private apps use the main one too. An identity provider needs the
+`/oidc/callback` address of each, and people have to be able to reach the provider.
 
 ## Apps
 

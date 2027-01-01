@@ -234,6 +234,11 @@ func (s *Server) stopAllBoxes() {
 // pouch itself.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := hostOnly(r.Host)
+	// The server's own addresses always come first.
+	if s.urls[host] != "" {
+		s.crossOrigin.Handler(s.mux).ServeHTTP(w, r)
+		return
+	}
 	if a, err := s.store.AppByHostname(host); err == nil {
 		s.serveApp(w, r, a)
 		return
