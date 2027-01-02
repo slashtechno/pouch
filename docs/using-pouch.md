@@ -75,6 +75,10 @@ box rm web                    # stop keeping it running
 It is a short layer over [Pitchfork](https://pitchfork.jdx.dev), which you can
 also use directly.
 
+Environment variables for everything in a box go in `/etc/environment`, one
+`NAME=value` a line: `sudo nano /etc/environment`, then `pouch restart <box>`.
+Every program in the box can read them, and copies and backups have them too.
+
 ## Git, as yourself
 
 A box holds no keys of yours. Either run `gh auth login` in it, or connect with

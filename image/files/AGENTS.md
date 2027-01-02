@@ -16,6 +16,8 @@ theirs to change and safe to break.
   tmux for things that should stay up. `box ls` and `box logs <name>` show
   what is running, `box rm <name>` stops keeping one, and `box help` lists
   the rest.
+- Environment variables for the whole box are in `/etc/environment`. A change
+  reaches new connections, and kept processes after the box restarts.
 - You cannot open a port to the outside from in here. The person does that
   from their own computer. The box name is what `hostname` prints here:
   - `pouch forward <box name> <port>` makes the port reachable at

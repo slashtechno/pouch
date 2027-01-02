@@ -10,6 +10,8 @@ After=network.target docker.service
 User=dev
 WorkingDirectory=/home/dev
 Environment=PATH=/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+# The box's own variables. SSH reads this file by itself.
+EnvironmentFile=-/etc/environment
 ExecStart=/home/dev/.local/share/mise/shims/pitchfork supervisor run --boot
 Restart=on-failure
 
